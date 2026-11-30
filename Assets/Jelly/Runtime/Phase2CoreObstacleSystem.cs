@@ -270,11 +270,15 @@ namespace Jelly
             float centerX,
             bool isSplit,
             float maxAllowedMass = 75f,
-            float holeHalfTolerance = 0.88f)
+            float holeHalfTolerance = 0.88f,
+            float activeMorphAxis = 0f)
         {
+            bool thinMorphActive = activeMorphAxis >= 0.45f;
+            float morphMassScale = thinMorphActive ? 0.72f : 1.0f;
+
             if (isSplit)
             {
-                float fragmentMass = totalMass * 0.5f;
+                float fragmentMass = totalMass * 0.5f * morphMassScale;
                 float leftX = centerX - DefaultSplitHalfSeparation;
                 float rightX = centerX + DefaultSplitHalfSeparation;
                 bool leftInHole = Mathf.Abs(leftX) <= holeHalfTolerance && fragmentMass <= maxAllowedMass + 0.01f;
@@ -292,7 +296,7 @@ namespace Jelly
                         ScoreAwarded = 20,
                         ComboIncrement = 0,
                         MatchedApertureId = "SmallCenterHole",
-                        FeedbackBanner = "⚠ TEK DELİK! Delikten geçen parçayla devam (-%50 Kütle)!"
+                        FeedbackBanner = "⚠ TEK DELİK! Kalan parçayla devam (-%50)"
                     };
                 }
 
@@ -301,23 +305,25 @@ namespace Jelly
                     Outcome = Phase2ObstacleOutcome.SolidWallBounce,
                     CanPass = false,
                     ShatteredCrystal = false,
-                    FeedbackBanner = "💥 KATI DUVARA ÇARPTIN (-22 Kütle)! Ortadaki deliğe hizalan ve küçül!"
+                    FeedbackBanner = "💥 DUVARA ÇARPTIN (-18)!"
                 };
             }
 
             bool aligned = Mathf.Abs(centerX) <= holeHalfTolerance;
-            bool smallEnough = totalMass <= maxAllowedMass + 0.01f;
+            float effectiveMass = totalMass * morphMassScale;
+            bool smallEnough = effectiveMass <= maxAllowedMass + 0.01f;
             if (aligned && smallEnough)
             {
+                bool usedMorphSkill = thinMorphActive && totalMass > maxAllowedMass;
                 return new Phase2ObstacleEvaluation
                 {
-                    Outcome = Phase2ObstacleOutcome.CleanPass,
+                    Outcome = usedMorphSkill ? Phase2ObstacleOutcome.BonusRiskPass : Phase2ObstacleOutcome.CleanPass,
                     CanPass = true,
                     ShatteredCrystal = false,
-                    ScoreAwarded = 35,
+                    ScoreAwarded = usedMorphSkill ? 50 : 35,
                     ComboIncrement = 1,
                     MatchedApertureId = "SmallCenterHole",
-                    FeedbackBanner = "✓ DAR GEÇİTTEN SÜZÜLDÜN! (+35 Puan)"
+                    FeedbackBanner = usedMorphSkill ? "MORPH SÜZÜLÜŞ! +50" : "DAR GEÇİT! +35"
                 };
             }
 
@@ -327,8 +333,8 @@ namespace Jelly
                 CanPass = false,
                 ShatteredCrystal = false,
                 FeedbackBanner = !aligned
-                    ? "💥 KATI DUVARA ÇARPTIN (-22 Kütle)! Ortadaki deliğe yönel!"
-                    : $"💥 DELİK İÇİN BÜYÜKTÜN (Kütle {totalMass:F0} > {maxAllowedMass:F0})!"
+                    ? "💥 ORTAYA HİZALAN! (-18)"
+                    : "💥 İNCEL (↑) VEYA KÜÇÜL (-)! (-18)"
             };
         }
 
@@ -337,7 +343,8 @@ namespace Jelly
             float centerX,
             bool isSplit,
             float currentCrusherBottomY,
-            float maxSmallJellyMass = 75f)
+            float maxSmallJellyMass = 75f,
+            float activeMorphAxis = 0f)
         {
             // Out of track bounds check
             if (Mathf.Abs(centerX) > 2.65f)
@@ -347,27 +354,30 @@ namespace Jelly
                     Outcome = Phase2ObstacleOutcome.SolidWallBounce,
                     CanPass = false,
                     ShatteredCrystal = false,
-                    FeedbackBanner = "💥 PİSTON DİREĞİNE ÇARPTIN (-22 Kütle)!"
+                    FeedbackBanner = "💥 PİSTON DİREĞİ! (-18)"
                 };
             }
 
+            bool flatMorphActive = activeMorphAxis <= -0.45f;
             float effectiveMass = isSplit ? totalMass * 0.5f : totalMass;
-            float jellyHeight = ComputeVisualDiameter(effectiveMass);
+            float baseJellyHeight = ComputeVisualDiameter(effectiveMass);
+            float morphedHeight = flatMorphActive ? baseJellyHeight * 0.58f : baseJellyHeight;
 
             bool smallClearanceOk = effectiveMass <= maxSmallJellyMass + 0.01f && currentCrusherBottomY >= 0.62f;
-            bool heightClearanceOk = currentCrusherBottomY >= jellyHeight - 0.04f;
+            bool heightClearanceOk = currentCrusherBottomY >= morphedHeight - 0.04f;
 
             if (smallClearanceOk || heightClearanceOk)
             {
+                bool usedFlatMorph = flatMorphActive && currentCrusherBottomY < baseJellyHeight - 0.04f && !smallClearanceOk;
                 return new Phase2ObstacleEvaluation
                 {
-                    Outcome = Phase2ObstacleOutcome.CleanPass,
+                    Outcome = usedFlatMorph ? Phase2ObstacleOutcome.BonusRiskPass : Phase2ObstacleOutcome.CleanPass,
                     CanPass = true,
                     ShatteredCrystal = false,
-                    ScoreAwarded = 40,
+                    ScoreAwarded = usedFlatMorph ? 55 : 40,
                     ComboIncrement = 1,
                     MatchedApertureId = "VerticalCrusherUnderpass",
-                    FeedbackBanner = "✓ PİSTON KAPININ ALTINDAN GEÇTİN! (+40 Puan)"
+                    FeedbackBanner = usedFlatMorph ? "YAYVAN KAYIŞ! +55" : "PİSTON ALTINDAN! +40"
                 };
             }
 
@@ -376,7 +386,7 @@ namespace Jelly
                 Outcome = Phase2ObstacleOutcome.SolidWallBounce,
                 CanPass = false,
                 ShatteredCrystal = false,
-                FeedbackBanner = "💥 İNEN PİSTONA ÇARPTIN (-22 Kütle)! Küçük Jöle ol veya piston kalkınca geç!"
+                FeedbackBanner = "💥 YAYIL (↓) VEYA BEKLE! (-18)"
             };
         }
 

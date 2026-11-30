@@ -376,5 +376,38 @@ namespace Jelly.Tests.EditMode
 
             if (File.Exists(tempPath)) File.Delete(tempPath);
         }
+
+        [Test]
+        public void ActiveMorph_AllowsTallThinPassOnNarrowGateAndFlatPassOnLowCrusher()
+        {
+            // Normal mass 95 fails SmallCenterHole (<=75) in neutral form, but passes with bonus when morphed Tall/Thin (+0.85)
+            var neutralNarrow = Phase2CoreObstacleEvaluator.EvaluateSmallCenterHole(95f, 0f, false, 75f, 0.88f, 0f);
+            Assert.IsFalse(neutralNarrow.CanPass);
+
+            var morphedNarrow = Phase2CoreObstacleEvaluator.EvaluateSmallCenterHole(95f, 0f, false, 75f, 0.88f, 0.85f);
+            Assert.IsTrue(morphedNarrow.CanPass);
+            Assert.AreEqual(Phase2ObstacleOutcome.BonusRiskPass, morphedNarrow.Outcome);
+            Assert.AreEqual(50, morphedNarrow.ScoreAwarded);
+
+            // Normal mass 100 fails low crusher (0.68m) in neutral form, but passes with bonus when morphed Wide/Flat (-0.85)
+            var neutralCrusher = Phase2CoreObstacleEvaluator.EvaluateVerticalCrusherGate(100f, 0f, false, 0.68f, 75f, 0f);
+            Assert.IsFalse(neutralCrusher.CanPass);
+
+            var morphedCrusher = Phase2CoreObstacleEvaluator.EvaluateVerticalCrusherGate(100f, 0f, false, 0.68f, 75f, -0.85f);
+            Assert.IsTrue(morphedCrusher.CanPass);
+            Assert.AreEqual(Phase2ObstacleOutcome.BonusRiskPass, morphedCrusher.Outcome);
+            Assert.AreEqual(55, morphedCrusher.ScoreAwarded);
+        }
+
+        [Test]
+        public void ProgressiveMapGenerator_ProducesRhythmic20SecLevelsWithSpeedProgression()
+        {
+            var lvl1 = JellyProgressiveMapGenerator.GenerateLevel(1);
+            var lvl15 = JellyProgressiveMapGenerator.GenerateLevel(15);
+
+            Assert.GreaterOrEqual(lvl1.TotalTrackLength, 180f);
+            Assert.AreEqual(1.0f, lvl1.SpeedMultiplier, 0.01f);
+            Assert.Greater(lvl15.SpeedMultiplier, lvl1.SpeedMultiplier);
+        }
     }
 }

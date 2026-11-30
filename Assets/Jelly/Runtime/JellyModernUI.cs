@@ -50,11 +50,39 @@ namespace Jelly
         private Text _hapticStateText;
         private Text _conceptStateText;
 
+        // Active Morph minimal gauge & Pooled Floating Feedback Popups (zero-GC)
+        private GameObject _morphGaugeGroup;
+        private RectTransform _morphFillRect;
+        private Image _morphFillImg;
+        private Text _morphLabelText;
+
+        private struct FloatingPopupSlot
+        {
+            public RectTransform Rect;
+            public Text Label;
+            public float Timer;
+            public float Duration;
+            public Color BaseColor;
+            public Vector2 StartPos;
+        }
+        private FloatingPopupSlot[] _popupPool;
+        private int _popupCursor;
+
         private bool _built;
+
+        private void OnDisable()
+        {
+            if (_mgr != null)
+                _mgr.OnFloatingFeedback -= HandleFloatingFeedback;
+        }
 
         public void Bind(EndlessTrackManager manager)
         {
+            if (_mgr != null)
+                _mgr.OnFloatingFeedback -= HandleFloatingFeedback;
             _mgr = manager;
+            if (_mgr != null)
+                _mgr.OnFloatingFeedback += HandleFloatingFeedback;
             var existingCanvas = transform.Find("JellyModernCanvas");
             if (existingCanvas != null)
             {
@@ -128,42 +156,55 @@ namespace Jelly
         {
             _hudGroup = CreateContainer(_safeRoot, "HUDGroup");
 
-            Color outerRimCol = new Color(0.95f, 0.98f, 1.00f, 0.96f);
-            Color innerFrostCol = new Color(0.76f, 0.89f, 0.98f, 0.92f);
-            Color darkOutline = new Color(0.14f, 0.28f, 0.44f, 0.95f);
+            Color outerRimCol = new Color(0.98f, 0.99f, 1.00f, 0.98f);
+            Color massPillBg = new Color(0.56f, 0.68f, 0.86f, 0.96f);
+            Color goldOuterRim = new Color(1.00f, 0.88f, 0.42f, 0.98f);
+            Color goldPillBg = new Color(0.94f, 0.68f, 0.20f, 0.98f);
+            Color darkOutline = new Color(0.14f, 0.24f, 0.40f, 0.95f);
 
-            // 1. Top-Left: Glossy White-Rimmed Frosted Pause Pill ('||') — positioned cleanly below camera notch!
-            var pauseOuter = CreateRoundedPanel(_hudGroup.transform, "PauseOuter",
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(82f, -142f), new Vector2(98f, 98f), outerRimCol);
-            var pauseBtn = CreateRoundedButton(pauseOuter.transform, "PauseBtn",
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(84f, 84f),
-                innerFrostCol, "||", 38, () =>
+            // 1. Top-Left: Concept A Mass Badge Pill (Coral Jelly Icon + Mass Value; tap opens Pause/Settings)
+            var massOuter = CreateRoundedPanel(_hudGroup.transform, "MassBadgeOuter",
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(148f, -158f), new Vector2(226f, 88f), outerRimCol);
+            var massBtn = CreateRoundedButton(massOuter.transform, "MassBadgeInner",
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(212f, 74f),
+                massPillBg, "", 10, () =>
                 {
                     if (_mgr == null) return;
                     _mgr.CurrentScreen = _mgr.CurrentScreen == EndlessTrackManager.JellyScreenMode.Settings
                         ? EndlessTrackManager.JellyScreenMode.Playing
                         : EndlessTrackManager.JellyScreenMode.Settings;
                 });
-            AddOutline(pauseBtn.GetComponentInChildren<Text>().gameObject, darkOutline, 2.5f);
+            // Mini coral jelly emblem inside left of pill
+            var jellyDot = new GameObject("JellyIcon");
+            jellyDot.transform.SetParent(massBtn.transform, false);
+            var jdRt = jellyDot.AddComponent<RectTransform>();
+            jdRt.anchorMin = new Vector2(0f, 0.5f);
+            jdRt.anchorMax = new Vector2(0f, 0.5f);
+            jdRt.anchoredPosition = new Vector2(42f, 0f);
+            jdRt.sizeDelta = new Vector2(54f, 54f);
+            var jdImg = jellyDot.AddComponent<Image>();
+            jdImg.sprite = _circleSprite;
+            jdImg.color = new Color(1.00f, 0.40f, 0.24f, 1f);
+            jdImg.raycastTarget = false;
 
-            // 2. Top-Center: Unified White-Rimmed Pill [ (SEVİYE 1 progress bar) | KÜTLE: 90 ] — zero overlap with ScoreOuter!
+            _massValueText = CreateText(massBtn.transform, "MassValue", "90", 38, FontStyle.Bold, Color.white,
+                new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-68f, 0f), new Vector2(126f, 56f));
+            AddOutline(_massValueText.gameObject, darkOutline, 2.8f);
+
+            // 2. Top-Center: Clean Minimalist Progress Pill (Matches Concept A!)
             var centerOuter = CreateRoundedPanel(_hudGroup.transform, "CenterTopOuter",
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-28f, -142f), new Vector2(424f, 96f), outerRimCol);
-            var centerInner = CreateRoundedPanel(centerOuter.transform, "CenterTopInner",
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(410f, 82f), innerFrostCol);
-
-            // Left sub-pill: Progress Track + Turquoise Fill + 'SEVİYE 1' centered inside the bar
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -158f), new Vector2(360f, 70f), outerRimCol);
             var sliderGo = new GameObject("ProgressSlider");
-            sliderGo.transform.SetParent(centerInner.transform, false);
+            sliderGo.transform.SetParent(centerOuter.transform, false);
             var sRect = sliderGo.AddComponent<RectTransform>();
-            sRect.anchorMin = new Vector2(0f, 0.5f);
-            sRect.anchorMax = new Vector2(0f, 0.5f);
-            sRect.anchoredPosition = new Vector2(144f, 0f);
-            sRect.sizeDelta = new Vector2(272f, 64f);
+            sRect.anchorMin = new Vector2(0.5f, 0.5f);
+            sRect.anchorMax = new Vector2(0.5f, 0.5f);
+            sRect.anchoredPosition = Vector2.zero;
+            sRect.sizeDelta = new Vector2(342f, 54f);
 
             CreateRoundedPanel(sliderGo.transform, "Track",
                 new Vector2(0f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero,
-                new Color(0.36f, 0.52f, 0.68f, 0.95f));
+                new Color(0.32f, 0.48f, 0.66f, 0.95f));
             var fillArea = CreateContainer(sliderGo.transform, "FillArea").GetComponent<RectTransform>();
             fillArea.anchorMin = Vector2.zero;
             fillArea.anchorMax = Vector2.one;
@@ -172,7 +213,7 @@ namespace Jelly
 
             var fillGo = CreateRoundedPanel(fillArea, "Fill",
                 new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, Vector2.zero,
-                new Color(0.18f, 0.86f, 0.82f, 1f));
+                new Color(0.36f, 0.88f, 0.96f, 1f));
 
             _progressSlider = sliderGo.AddComponent<Slider>();
             _progressSlider.interactable = false;
@@ -180,29 +221,21 @@ namespace Jelly
             _progressSlider.minValue = 0f;
             _progressSlider.maxValue = 1f;
 
-            _levelBadgeText = CreateText(sliderGo.transform, "LevelText", "SEVİYE 1", 28, FontStyle.Bold, Color.white,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(256f, 52f));
-            AddOutline(_levelBadgeText.gameObject, darkOutline, 2.5f);
+            _levelBadgeText = CreateText(sliderGo.transform, "LevelText", "", 22, FontStyle.Bold, new Color(1f, 1f, 1f, 0.88f),
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(280f, 44f));
+            AddOutline(_levelBadgeText.gameObject, darkOutline, 2.0f);
 
-            // Right section inside unified pill: 'KÜTLE:' + '90'
-            var kutleHdr = CreateText(centerInner.transform, "MassHeader", "KÜTLE:", 18, FontStyle.Bold, new Color(0.18f, 0.30f, 0.44f, 1f),
-                new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-64f, 19f), new Vector2(114f, 26f));
-            _ = kutleHdr;
-            _massValueText = CreateText(centerInner.transform, "MassValue", "90", 34, FontStyle.Bold, Color.white,
-                new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-64f, -13f), new Vector2(114f, 40f));
-            AddOutline(_massValueText.gameObject, darkOutline, 2.5f);
-
-            // 3. Top-Right: White-Rimmed Score Pill ('★ 0') — separated cleanly with 134px gap!
+            // 3. Top-Right: Concept A Warm Gold Star Score Pill ('★ 0')
             var scoreOuter = CreateRoundedPanel(_hudGroup.transform, "ScoreOuter",
-                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-120f, -142f), new Vector2(196f, 94f), outerRimCol);
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-148f, -158f), new Vector2(226f, 88f), goldOuterRim);
             var scoreInner = CreateRoundedPanel(scoreOuter.transform, "ScoreInner",
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(182f, 80f), innerFrostCol);
-            var starIcon = CreateText(scoreInner.transform, "StarIcon", "★", 42, FontStyle.Bold, new Color(1.00f, 0.78f, 0.14f, 1f),
-                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(42f, 2f), new Vector2(58f, 58f));
-            AddOutline(starIcon.gameObject, new Color(0.68f, 0.40f, 0.04f, 0.95f), 2.5f);
-            _scoreValueText = CreateText(scoreInner.transform, "ScoreValue", "0", 34, FontStyle.Bold, Color.white,
-                new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-64f, 0f), new Vector2(112f, 52f));
-            AddOutline(_scoreValueText.gameObject, darkOutline, 2.5f);
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(212f, 74f), goldPillBg);
+            var starIcon = CreateText(scoreInner.transform, "StarIcon", "★", 46, FontStyle.Bold, new Color(1.00f, 0.90f, 0.24f, 1f),
+                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(44f, 2f), new Vector2(60f, 60f));
+            AddOutline(starIcon.gameObject, new Color(0.58f, 0.30f, 0.02f, 0.98f), 2.8f);
+            _scoreValueText = CreateText(scoreInner.transform, "ScoreValue", "0", 38, FontStyle.Bold, Color.white,
+                new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-68f, 0f), new Vector2(126f, 56f));
+            AddOutline(_scoreValueText.gameObject, new Color(0.52f, 0.26f, 0.02f, 0.98f), 2.8f);
 
             // 4. Bottom-Right: Circular White-Rimmed Glossy Purple '÷2' Jelly Action Button!
             var splitOuter = new GameObject("SplitOuterRing");
@@ -244,119 +277,204 @@ namespace Jelly
             _splitMergeText = CreateText(splitInnerGo.transform, "Label", "÷2", 58, FontStyle.Bold, Color.white,
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(156f, 96f));
             AddOutline(_splitMergeText.gameObject, new Color(0.32f, 0.08f, 0.56f, 0.95f), 3f);
+
+            // 5. Bottom-Left: Minimal Active Morph Gauge (appears only while morphing Tall/Thin or Wide/Flat)
+            _morphGaugeGroup = CreateRoundedPanel(_hudGroup.transform, "MorphGauge",
+                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(96f, 220f), new Vector2(72f, 220f), outerRimCol);
+            var morphInner = CreateRoundedPanel(_morphGaugeGroup.transform, "MorphInner",
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(56f, 204f),
+                new Color(0.24f, 0.42f, 0.58f, 0.85f));
+            var morphFillGo = CreateRoundedPanel(morphInner.transform, "MorphFill",
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(44f, 44f),
+                new Color(1.00f, 0.79f, 0.16f, 1f));
+            _morphFillRect = morphFillGo.GetComponent<RectTransform>();
+            _morphFillImg = morphFillGo.GetComponent<Image>();
+            _morphLabelText = CreateText(_morphGaugeGroup.transform, "MorphLabel", "↑", 30, FontStyle.Bold, Color.white,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, 28f), new Vector2(160f, 40f));
+            AddOutline(_morphLabelText.gameObject, darkOutline, 2.5f);
+            _morphGaugeGroup.SetActive(false);
+
+            // 6. Pooled Floating Feedback Popups (6 reusable slots, zero runtime GC)
+            _popupPool = new FloatingPopupSlot[6];
+            for (int i = 0; i < _popupPool.Length; i++)
+            {
+                var txt = CreateText(_hudGroup.transform, $"FloatingPopup_{i}", "", 44, FontStyle.Bold, Color.white,
+                    new Vector2(0.5f, 0.62f), new Vector2(0.5f, 0.62f), Vector2.zero, new Vector2(520f, 76f));
+                AddOutline(txt.gameObject, darkOutline, 3.2f);
+                txt.raycastTarget = false;
+                txt.gameObject.SetActive(false);
+                _popupPool[i] = new FloatingPopupSlot
+                {
+                    Rect = txt.GetComponent<RectTransform>(),
+                    Label = txt,
+                    Timer = 0f,
+                    Duration = 0.85f
+                };
+            }
+        }
+
+        private void HandleFloatingFeedback(string text, Color color)
+        {
+            if (_popupPool == null || _popupPool.Length == 0 || string.IsNullOrEmpty(text))
+                return;
+
+            int idx = _popupCursor % _popupPool.Length;
+            _popupCursor++;
+            var slot = _popupPool[idx];
+            if (slot.Label == null) return;
+
+            slot.Label.text = text;
+            slot.BaseColor = color;
+            slot.Label.color = color;
+            slot.Duration = 0.88f;
+            slot.Timer = slot.Duration;
+            slot.StartPos = new Vector2(UnityEngine.Random.Range(-48f, 48f), UnityEngine.Random.Range(-16f, 24f));
+            slot.Rect.anchoredPosition = slot.StartPos;
+            slot.Rect.localScale = Vector3.one * 1.18f;
+            slot.Label.gameObject.SetActive(true);
+            _popupPool[idx] = slot;
         }
 
         private void BuildMainMenuOverlay()
         {
             _menuGroup = CreateContainer(_safeRoot, "MainMenuGroup");
 
-            // Clean floating logo at top
-            var title = CreateText(_menuGroup.transform, "LogoTitle", "PROJECT JELLY", 74, FontStyle.Bold, Color.white,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -220f), new Vector2(900f, 110f));
-            AddOutline(title.gameObject, new Color(0.18f, 0.10f, 0.45f, 0.95f), 4f);
+            Color outerRimCol = new Color(0.98f, 0.99f, 1.00f, 0.98f);
+            Color toyCardBg = new Color(0.84f, 0.94f, 1.00f, 0.95f);
+            Color darkOutline = new Color(0.14f, 0.28f, 0.44f, 0.95f);
 
-            var subCard = CreateRoundedPanel(_menuGroup.transform, "MenuInfoCard",
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -330f), new Vector2(560f, 92f),
-                new Color(0.10f, 0.08f, 0.28f, 0.78f));
-            _menuLevelText = CreateText(subCard.transform, "MenuLevel", "SEVİYE 1", 32, FontStyle.Bold, new Color(0.38f, 0.94f, 1f),
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 16f), new Vector2(520f, 40f));
-            _menuHighScoreText = CreateText(subCard.transform, "MenuBest", "EN İYİ: 0", 26, FontStyle.Bold, new Color(1f, 0.88f, 0.36f),
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -18f), new Vector2(520f, 36f));
+            // Clean floating Toy-Box logo at top
+            var title = CreateText(_menuGroup.transform, "LogoTitle", "PROJECT JELLY", 78, FontStyle.Bold, Color.white,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -210f), new Vector2(900f, 114f));
+            AddOutline(title.gameObject, new Color(0.95f, 0.36f, 0.24f, 0.98f), 5f);
 
-            // Bottom animated "KAYDIR VE BAŞLA" pill
-            var swipePill = CreateRoundedButton(_menuGroup.transform, "SwipeToPlayBtn",
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 240f), new Vector2(540f, 116f),
-                new Color(0.16f, 0.88f, 0.48f, 0.96f), "KAYDIR VE BAŞLA ▶", 38, () =>
+            var subOuter = CreateRoundedPanel(_menuGroup.transform, "MenuInfoOuter",
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -334f), new Vector2(580f, 108f), outerRimCol);
+            var subCard = CreateRoundedPanel(subOuter.transform, "MenuInfoCard",
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(562f, 90f), toyCardBg);
+            _menuLevelText = CreateText(subCard.transform, "MenuLevel", "SEVİYE 1", 34, FontStyle.Bold, new Color(0.12f, 0.34f, 0.54f),
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 18f), new Vector2(520f, 40f));
+            _menuHighScoreText = CreateText(subCard.transform, "MenuBest", "EN İYİ: 0", 26, FontStyle.Bold, new Color(0.92f, 0.52f, 0.06f),
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -20f), new Vector2(520f, 36f));
+
+            // Bottom animated "KAYDIR VE BAŞLA" pill (Toy-Box Emerald with white rim)
+            var swipeOuter = CreateRoundedPanel(_menuGroup.transform, "SwipeOuter",
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 240f), new Vector2(564f, 132f), outerRimCol);
+            var swipePill = CreateRoundedButton(swipeOuter.transform, "SwipeToPlayBtn",
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(544f, 112f),
+                new Color(0.14f, 0.84f, 0.44f, 1f), "KAYDIR VE BAŞLA ▶", 38, () =>
                 {
                     if (_mgr != null) _mgr.CurrentScreen = EndlessTrackManager.JellyScreenMode.Playing;
                 });
-            _swipeHintHand = swipePill.GetComponent<RectTransform>();
+            AddOutline(swipePill.GetComponentInChildren<Text>().gameObject, new Color(0.06f, 0.42f, 0.20f, 0.95f), 2.5f);
+            _swipeHintHand = swipeOuter.GetComponent<RectTransform>();
 
-            // Settings button
-            CreateRoundedButton(_menuGroup.transform, "MenuSettingsBtn",
-                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-88f, -88f), new Vector2(104f, 104f),
-                new Color(0.20f, 0.16f, 0.48f, 0.90f), "⚙", 44, () =>
+            // Settings button (matching Toy-Box HUD pill)
+            var setOuter = CreateRoundedPanel(_menuGroup.transform, "MenuSettingsOuter",
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-92f, -142f), new Vector2(104f, 104f), outerRimCol);
+            var setBtn = CreateRoundedButton(setOuter.transform, "MenuSettingsBtn",
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(88f, 88f),
+                toyCardBg, "⚙", 44, () =>
                 {
                     if (_mgr != null) _mgr.CurrentScreen = EndlessTrackManager.JellyScreenMode.Settings;
                 });
+            AddOutline(setBtn.GetComponentInChildren<Text>().gameObject, darkOutline, 2.5f);
         }
 
         private void BuildEndOverlay()
         {
             _endGroup = CreateContainer(_safeRoot, "EndOverlayGroup");
             var dim = _endGroup.AddComponent<Image>();
-            dim.color = new Color(0.04f, 0.03f, 0.12f, 0.62f);
+            dim.color = new Color(0.08f, 0.20f, 0.34f, 0.52f);
 
-            var card = CreateRoundedPanel(_endGroup.transform, "EndCard",
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(780f, 680f),
-                new Color(0.12f, 0.09f, 0.30f, 0.96f));
-            _endCardBorder = card.GetComponent<Image>();
+            Color outerRimCol = new Color(0.98f, 0.99f, 1.00f, 0.98f);
+            Color toyCardBg = new Color(0.90f, 0.96f, 1.00f, 0.98f);
+            Color darkOutline = new Color(0.14f, 0.28f, 0.44f, 0.95f);
 
-            _endTitleText = CreateText(card.transform, "EndTitle", "SEVİYE TAMAMLANDI!", 48, FontStyle.Bold, new Color(0.32f, 1f, 0.62f),
+            var cardOuter = CreateRoundedPanel(_endGroup.transform, "EndCardOuter",
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(804f, 704f), outerRimCol);
+            var card = CreateRoundedPanel(cardOuter.transform, "EndCard",
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(780f, 680f), toyCardBg);
+            _endCardBorder = cardOuter.GetComponent<Image>();
+
+            _endTitleText = CreateText(card.transform, "EndTitle", "SEVİYE TAMAMLANDI!", 48, FontStyle.Bold, Color.white,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -84f), new Vector2(720f, 76f));
+            AddOutline(_endTitleText.gameObject, darkOutline, 3f);
 
             var scoreBox = CreateRoundedPanel(card.transform, "ScoreBox",
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 40f), new Vector2(640f, 200f),
-                new Color(0.18f, 0.13f, 0.40f, 0.95f));
+                new Color(0.76f, 0.89f, 0.98f, 0.95f));
 
-            _endScoreText = CreateText(scoreBox.transform, "EndScore", "PUAN: 0", 44, FontStyle.Bold, Color.white,
+            _endScoreText = CreateText(scoreBox.transform, "EndScore", "PUAN: 0", 46, FontStyle.Bold, Color.white,
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 34f), new Vector2(580f, 60f));
-            _endBestText = CreateText(scoreBox.transform, "EndBest", "REKOR: 0", 30, FontStyle.Bold, new Color(1f, 0.86f, 0.30f),
+            AddOutline(_endScoreText.gameObject, darkOutline, 2.5f);
+            _endBestText = CreateText(scoreBox.transform, "EndBest", "REKOR: 0", 30, FontStyle.Bold, new Color(0.88f, 0.50f, 0.04f),
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -38f), new Vector2(580f, 48f));
 
             var nextBtn = CreateRoundedButton(card.transform, "EndPrimaryBtn",
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 146f), new Vector2(560f, 112f),
-                new Color(0.16f, 0.88f, 0.48f, 1f), "SONRAKİ SEVİYE ▶", 38, () =>
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 152f), new Vector2(560f, 112f),
+                new Color(0.14f, 0.84f, 0.44f, 1f), "SONRAKİ SEVİYE ▶", 38, () =>
                 {
                     if (_mgr == null) return;
                     if (_mgr.IsLevelCompleted) _mgr.LoadNextProgressiveLevel();
                     else _mgr.StartLevel(_mgr.CurrentLevelNumber);
                 });
             _endNextBtnText = nextBtn.GetComponentInChildren<Text>();
+            AddOutline(_endNextBtnText.gameObject, new Color(0.06f, 0.42f, 0.20f, 0.95f), 2.5f);
 
-            CreateRoundedButton(card.transform, "EndMenuBtn",
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 52f), new Vector2(320f, 62f),
-                new Color(0.32f, 0.24f, 0.62f, 0.95f), "ANA MENÜ", 28, () =>
+            var menuBtn = CreateRoundedButton(card.transform, "EndMenuBtn",
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 54f), new Vector2(340f, 66f),
+                new Color(1.00f, 0.45f, 0.36f, 1f), "ANA MENÜ", 28, () =>
                 {
                     if (_mgr == null) return;
                     _mgr.IsGameOver = false;
                     _mgr.IsLevelCompleted = false;
                     _mgr.CurrentScreen = EndlessTrackManager.JellyScreenMode.MainMenu;
                 });
+            AddOutline(menuBtn.GetComponentInChildren<Text>().gameObject, new Color(0.58f, 0.16f, 0.12f, 0.95f), 2f);
         }
 
         private void BuildSettingsOverlay()
         {
             _settingsGroup = CreateContainer(_safeRoot, "SettingsGroup");
             var dim = _settingsGroup.AddComponent<Image>();
-            dim.color = new Color(0.04f, 0.03f, 0.12f, 0.62f);
+            dim.color = new Color(0.08f, 0.20f, 0.34f, 0.52f);
 
-            var card = CreateRoundedPanel(_settingsGroup.transform, "SettingsCard",
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(760f, 680f),
-                new Color(0.12f, 0.09f, 0.30f, 0.96f));
+            Color outerRimCol = new Color(0.98f, 0.99f, 1.00f, 0.98f);
+            Color toyCardBg = new Color(0.90f, 0.96f, 1.00f, 0.98f);
+            Color rowBg = new Color(0.32f, 0.64f, 0.88f, 1f);
+            Color darkOutline = new Color(0.14f, 0.28f, 0.44f, 0.95f);
 
-            CreateText(card.transform, "SettingsTitle", "AYARLAR", 46, FontStyle.Bold, Color.white,
+            var cardOuter = CreateRoundedPanel(_settingsGroup.transform, "SettingsCardOuter",
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(784f, 704f), outerRimCol);
+            var card = CreateRoundedPanel(cardOuter.transform, "SettingsCard",
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(760f, 680f), toyCardBg);
+
+            var setTitle = CreateText(card.transform, "SettingsTitle", "AYARLAR", 46, FontStyle.Bold, Color.white,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -72f), new Vector2(640f, 68f));
+            AddOutline(setTitle.gameObject, darkOutline, 3f);
 
             var soundBtn = CreateRoundedButton(card.transform, "SoundRow",
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 110f), new Vector2(620f, 92f),
-                new Color(0.20f, 0.15f, 0.44f, 1f), "SES EFEKTLERİ: AÇIK", 32, () =>
+                rowBg, "SES EFEKTLERİ: AÇIK", 32, () =>
                 {
                     if (_mgr != null) _mgr.SoundEnabled = !_mgr.SoundEnabled;
                 });
             _soundStateText = soundBtn.GetComponentInChildren<Text>();
+            AddOutline(_soundStateText.gameObject, darkOutline, 2f);
 
             var hapBtn = CreateRoundedButton(card.transform, "HapticRow",
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 0f), new Vector2(620f, 92f),
-                new Color(0.20f, 0.15f, 0.44f, 1f), "TİTREŞİM: AÇIK", 32, () =>
+                rowBg, "TİTREŞİM: AÇIK", 32, () =>
                 {
                     if (_mgr != null) _mgr.VibrationEnabled = !_mgr.VibrationEnabled;
                 });
             _hapticStateText = hapBtn.GetComponentInChildren<Text>();
+            AddOutline(_hapticStateText.gameObject, darkOutline, 2f);
 
             var conBtn = CreateRoundedButton(card.transform, "ConceptRow",
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -110f), new Vector2(620f, 92f),
-                new Color(0.36f, 0.22f, 0.68f, 1f), "TEMA: RENKLİ ARCADE", 30, () =>
+                new Color(1.00f, 0.68f, 0.16f, 1f), "TEMA: RENKLİ ARCADE", 30, () =>
                 {
                     if (_mgr != null)
                     {
@@ -365,13 +483,15 @@ namespace Jelly
                     }
                 });
             _conceptStateText = conBtn.GetComponentInChildren<Text>();
+            AddOutline(_conceptStateText.gameObject, new Color(0.56f, 0.30f, 0.04f, 0.95f), 2f);
 
-            CreateRoundedButton(card.transform, "ResumeBtn",
+            var resBtn = CreateRoundedButton(card.transform, "ResumeBtn",
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 84f), new Vector2(460f, 96f),
-                new Color(0.16f, 0.88f, 0.48f, 1f), "DEVAM ET ▶", 36, () =>
+                new Color(0.14f, 0.84f, 0.44f, 1f), "DEVAM ET ▶", 36, () =>
                 {
                     if (_mgr != null) _mgr.CurrentScreen = EndlessTrackManager.JellyScreenMode.Playing;
                 });
+            AddOutline(resBtn.GetComponentInChildren<Text>().gameObject, new Color(0.06f, 0.42f, 0.20f, 0.95f), 2.5f);
         }
 
         private void Update()
@@ -403,7 +523,7 @@ namespace Jelly
             {
                 float totalLen = _mgr.CurrentLevelTotalLength;
                 float prog = totalLen > 1f ? Mathf.Clamp01(_mgr.CurrentDistance / totalLen) : 0f;
-                _progressSlider.value = Mathf.Max(0.45f, prog);
+                _progressSlider.value = prog;
                 _levelBadgeText.text = $"SEVİYE {_mgr.CurrentLevelNumber}";
 
                 float effective = _mgr.IsSplit ? _mgr.CurrentMass * 0.5f : _mgr.CurrentMass;
@@ -414,6 +534,44 @@ namespace Jelly
                 _splitMergeBg.color = _mgr.IsSplit
                     ? new Color(0.98f, 0.68f, 0.14f, 0.98f)
                     : new Color(0.68f, 0.26f, 0.98f, 0.98f);
+
+                // Minimal Active Morph gauge (visible only while morphing)
+                if (_morphGaugeGroup != null)
+                {
+                    float m = _mgr.ActiveMorphAxis;
+                    bool showMorph = Mathf.Abs(m) > 0.12f;
+                    if (_morphGaugeGroup.activeSelf != showMorph)
+                        _morphGaugeGroup.SetActive(showMorph);
+                    if (showMorph && _morphFillRect != null)
+                    {
+                        _morphFillRect.anchoredPosition = new Vector2(0f, m * 68f);
+                        _morphFillImg.color = m > 0f
+                            ? new Color(0.18f, 0.88f, 0.98f, 1f)
+                            : new Color(1.00f, 0.62f, 0.14f, 1f);
+                        if (_morphLabelText != null)
+                            _morphLabelText.text = m > 0f ? "↑ İNCE" : "↓ YAYVAN";
+                    }
+                }
+
+                // Animate pooled floating feedback popups
+                if (_popupPool != null && Application.isPlaying)
+                {
+                    float dt = Time.unscaledDeltaTime;
+                    for (int i = 0; i < _popupPool.Length; i++)
+                    {
+                        if (_popupPool[i].Timer <= 0f || _popupPool[i].Label == null) continue;
+                        _popupPool[i].Timer -= dt;
+                        float p = 1f - Mathf.Clamp01(_popupPool[i].Timer / _popupPool[i].Duration);
+                        _popupPool[i].Rect.anchoredPosition = _popupPool[i].StartPos + new Vector2(0f, p * 120f);
+                        float scale = Mathf.Lerp(1.18f, 0.92f, p);
+                        _popupPool[i].Rect.localScale = new Vector3(scale, scale, 1f);
+                        Color c = _popupPool[i].BaseColor;
+                        c.a = p < 0.65f ? 1f : Mathf.Lerp(1f, 0f, (p - 0.65f) / 0.35f);
+                        _popupPool[i].Label.color = c;
+                        if (_popupPool[i].Timer <= 0f)
+                            _popupPool[i].Label.gameObject.SetActive(false);
+                    }
+                }
             }
             else if (isMenu)
             {

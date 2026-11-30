@@ -44,8 +44,8 @@ namespace Jelly
             {
                 LevelNumber = levelNumber,
                 BiomeIndex = (levelNumber - 1) % 5,
-                SpeedMultiplier = 1.0f,
-                // Graceful waterpark S-curve matching Alternative 1
+                SpeedMultiplier = Mathf.Lerp(1.0f, 1.32f, Mathf.Clamp01((levelNumber - 1) / 14f)),
+                // Graceful waterpark S-curve matching Toy-Box Waterpark
                 CurveIntensity = 0.68f,
                 LevelTitle = GetLevelThemeTitle(showcaseIdx, levelNumber)
             };
@@ -53,12 +53,12 @@ namespace Jelly
             // Clean 12m Warm-Up Runway at start so the camera has an unobstructed sightline
             bp.Chunks.Add(EmptyRunwayChunk());
 
-            BuildSequentialTestStages(bp, showcaseIdx);
+            BuildRhythmicLevelStages(bp, showcaseIdx);
 
             // Clean 12m Breathing Runway before Finale Multiplier walls
             bp.Chunks.Add(EmptyRunwayChunk());
 
-            // Finale Multiplier chunk at the end (~60m total)
+            // Finale Multiplier chunk at the end (~216m–252m total -> ~22–26s per level)
             bp.Chunks.Add(new TrackChunkSpec { ModuleType = TrackSegmentModuleType.LevelFinaleMultiplier });
 
             bp.TotalTrackLength = bp.Chunks.Count * 12f;
@@ -87,95 +87,113 @@ namespace Jelly
             }
         }
 
-        private static void BuildSequentialTestStages(JellyLevelBlueprint bp, int showcaseIdx)
+        private static void BuildRhythmicLevelStages(JellyLevelBlueprint bp, int showcaseIdx)
         {
+            // Helper pattern: ~15-17 gameplay chunks (+3 start/end/finale = 18-20 chunks = 216-240m = ~22-26s)
             switch (showcaseIdx)
             {
-                case 1: // 1. Dar Geçit (Gate_Narrow) + Shrink (-)
-                    bp.Chunks.Add(GateChunk(EndlessObstacleType.SmallCenterHole));
-                    bp.Chunks.Add(EmptyRunwayChunk());
-                    bp.Chunks.Add(GateChunk(EndlessObstacleType.SmallCenterHole));
+                case 1: // Intro: Dar Geçit + Piston Kapı (Active Morph & Size Basics)
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.SmallCenterHole), GateChunk(EndlessObstacleType.SmallCenterHole, true, EndlessPickupType.StarScore));
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.VerticalCrusherGate), GateChunk(EndlessObstacleType.SmallCenterHole));
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.VerticalCrusherGate, true, EndlessPickupType.StarScore), GateChunk(EndlessObstacleType.HeavySmashWall));
                     break;
 
-                case 2: // 2. Piston Kapı (Gate_Piston) + SlowTime (⏳)
-                    bp.Chunks.Add(GateChunk(EndlessObstacleType.VerticalCrusherGate, true, EndlessPickupType.SlowTime));
-                    bp.Chunks.Add(GateChunk(EndlessObstacleType.VerticalCrusherGate, true, EndlessPickupType.SlowTime));
+                case 2: // Piston Kapı + Kırılabilir Cam Duvar
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.VerticalCrusherGate, true, EndlessPickupType.SlowTime), GateChunk(EndlessObstacleType.HeavySmashWall));
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.SmallCenterHole), GateChunk(EndlessObstacleType.VerticalCrusherGate));
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.HeavySmashWall, true, EndlessPickupType.StarScore), GateChunk(EndlessObstacleType.VerticalCrusherGate));
                     break;
 
-                case 3: // 3. Kırılabilir Cam Duvar (Obstacle_GlassWall) + Grow (+)
-                    bp.Chunks.Add(GateChunk(EndlessObstacleType.HeavySmashWall));
-                    bp.Chunks.Add(GateChunk(EndlessObstacleType.HeavySmashWall));
+                case 3: // Kırılabilir Cam Duvar + İkiz Tünel (÷2)
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.HeavySmashWall), GateChunk(EndlessObstacleType.TwinSplitTunnels));
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.SmallCenterHole, true, EndlessPickupType.StarScore), GateChunk(EndlessObstacleType.HeavySmashWall));
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.TwinSplitTunnels), GateChunk(EndlessObstacleType.HeavySmashWall, true, EndlessPickupType.SpeedBoost));
                     break;
 
-                case 4: // 4. İkiz Tünel (Tunnel_Twin) + Split (÷2) & Merge (><)
-                    bp.Chunks.Add(GateChunk(EndlessObstacleType.TwinSplitTunnels));
-                    bp.Chunks.Add(GateChunk(EndlessObstacleType.TwinSplitTunnels));
+                case 4: // İkiz Tünel + Sarkaç
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.TwinSplitTunnels), GateChunk(EndlessObstacleType.SwingingPendulum, true, EndlessPickupType.Shield));
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.SmallCenterHole), GateChunk(EndlessObstacleType.TwinSplitTunnels));
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.SwingingPendulum), GateChunk(EndlessObstacleType.HeavySmashWall, true, EndlessPickupType.StarScore));
                     break;
 
-                case 5: // 5A. Çoklu Delik Duvarı — Boyut Seçimi (SizeChoice)
-                    bp.Chunks.Add(MultiHoleChunk(0));
-                    bp.Chunks.Add(MultiHoleChunk(0));
+                case 5: // Çoklu Delik (Boyut Seçimi) + Piston + Cam
+                    AddRhythmBlock(bp, MultiHoleChunk(0), GateChunk(EndlessObstacleType.VerticalCrusherGate));
+                    AddRhythmBlock(bp, MultiHoleChunk(0, true, EndlessPickupType.StarScore), GateChunk(EndlessObstacleType.HeavySmashWall));
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.SmallCenterHole), MultiHoleChunk(0));
                     break;
 
-                case 6: // 5B. Çoklu Delik Duvarı — Bölünme Seçimi (SplitChoice)
-                    bp.Chunks.Add(MultiHoleChunk(1));
-                    bp.Chunks.Add(MultiHoleChunk(1));
+                case 6: // Çoklu Delik (Bölünme Seçimi) + İkiz Tünel
+                    AddRhythmBlock(bp, MultiHoleChunk(1), GateChunk(EndlessObstacleType.TwinSplitTunnels));
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.VerticalCrusherGate), MultiHoleChunk(1, true, EndlessPickupType.StarScore));
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.HeavySmashWall), MultiHoleChunk(1));
                     break;
 
-                case 7: // 5C. Çoklu Delik Duvarı — Risk–Ödül Seçimi (RiskReward) + Star (⭐)
-                    bp.Chunks.Add(MultiHoleChunk(2, true, EndlessPickupType.StarScore));
-                    bp.Chunks.Add(MultiHoleChunk(2, true, EndlessPickupType.StarScore));
+                case 7: // Risk-Ödül + Hız Bandı + Sarkaç
+                    AddRhythmBlock(bp, MultiHoleChunk(2, true, EndlessPickupType.StarScore), GateChunk(EndlessObstacleType.SwingingPendulum));
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.HeavySmashWall, true, EndlessPickupType.SpeedBoost), MultiHoleChunk(2));
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.VerticalCrusherGate), MultiHoleChunk(2, true, EndlessPickupType.StarScore));
                     break;
 
-                case 8: // 6. Hareketli İkiz Tünel (Tunnel_Moving) + SpeedBoost (⚡)
-                    bp.Chunks.Add(GateChunk(EndlessObstacleType.MovingTwinTunnels, true, EndlessPickupType.SpeedBoost));
-                    bp.Chunks.Add(GateChunk(EndlessObstacleType.MovingTwinTunnels, true, EndlessPickupType.SpeedBoost));
+                case 8: // Hareketli İkiz Tünel + Spinner
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.MovingTwinTunnels, true, EndlessPickupType.SpeedBoost), GateChunk(EndlessObstacleType.SpinnerBar));
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.SmallCenterHole), GateChunk(EndlessObstacleType.MovingTwinTunnels));
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.HeavySmashWall), GateChunk(EndlessObstacleType.SpinnerBar, true, EndlessPickupType.StarScore));
                     break;
 
-                case 9: // 7. Sarkaç (Obstacle_Pendulum) + Shield (🛡)
-                    bp.Chunks.Add(GateChunk(EndlessObstacleType.SwingingPendulum, true, EndlessPickupType.Shield));
-                    bp.Chunks.Add(GateChunk(EndlessObstacleType.SwingingPendulum, true, EndlessPickupType.Shield));
+                case 9: // Sarkaç + Kalkan + Esnek Geçit
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.SwingingPendulum, true, EndlessPickupType.Shield), GateChunk(EndlessObstacleType.FlexibleSqueezeGate));
+                    AddRhythmBlock(bp, MultiHoleChunk(0), GateChunk(EndlessObstacleType.SwingingPendulum));
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.FlexibleSqueezeGate), GateChunk(EndlessObstacleType.HeavySmashWall, true, EndlessPickupType.StarScore));
                     break;
 
-                case 10: // 8. Dönen Engel (Obstacle_Spinner) + Magnet (🧲) & Star (⭐)
-                    bp.Chunks.Add(GateChunk(EndlessObstacleType.SpinnerBar, true, EndlessPickupType.Magnet));
-                    bp.Chunks.Add(GateChunk(EndlessObstacleType.SpinnerBar, true, EndlessPickupType.StarScore));
+                case 10: // Dönen Engel + Mıknatıs + Kütle Terazisi
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.SpinnerBar, true, EndlessPickupType.Magnet), GateChunk(EndlessObstacleType.MassScaleGate));
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.VerticalCrusherGate), GateChunk(EndlessObstacleType.SpinnerBar, true, EndlessPickupType.StarScore));
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.MassScaleGate), MultiHoleChunk(2));
                     break;
 
-                case 11: // 9. Faz 4: Esnek Geçit (Gate_FlexibleSqueeze) + Kütle Terazisi (Gate_MassScale)
-                    bp.Chunks.Add(GateChunk(EndlessObstacleType.FlexibleSqueezeGate));
-                    bp.Chunks.Add(GateChunk(EndlessObstacleType.MassScaleGate));
+                case 11: // Esnek Geçit + Kütle Terazisi + Hareketli Delik
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.FlexibleSqueezeGate), GateChunk(EndlessObstacleType.SlidingHoleWall));
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.MassScaleGate), GateChunk(EndlessObstacleType.FlexibleSqueezeGate, true, EndlessPickupType.StarScore));
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.SlidingHoleWall), GateChunk(EndlessObstacleType.HeavySmashWall));
                     break;
 
-                case 12: // 10. Faz 4/6: Hareketli Delik Duvarı (Gate_SlidingHoleWall) + Parçalanma Kapısı (Gate_MicroShatter)
-                    bp.Chunks.Add(GateChunk(EndlessObstacleType.SlidingHoleWall));
-                    bp.Chunks.Add(GateChunk(EndlessObstacleType.MicroShatterGate));
+                case 12: // Hareketli Delik + Parçalanma Kapısı + İkiz Tünel
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.SlidingHoleWall), GateChunk(EndlessObstacleType.MicroShatterGate));
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.TwinSplitTunnels), GateChunk(EndlessObstacleType.SlidingHoleWall, true, EndlessPickupType.SlowTime));
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.MicroShatterGate), MultiHoleChunk(1, true, EndlessPickupType.StarScore));
                     break;
 
-                case 13: // 11. Köprü Rampa (JumpRampOverAbyss) + İkiz Köprü (SplitTwinBridge)
-                    bp.Chunks.Add(new TrackChunkSpec { ModuleType = TrackSegmentModuleType.JumpRampOverAbyss });
-                    bp.Chunks.Add(new TrackChunkSpec { ModuleType = TrackSegmentModuleType.SplitTwinBridge });
+                case 13: // Köprü Rampa + İkiz Köprü + Cam Duvar
+                    AddRhythmBlock(bp, new TrackChunkSpec { ModuleType = TrackSegmentModuleType.JumpRampOverAbyss }, GateChunk(EndlessObstacleType.SmallCenterHole));
+                    AddRhythmBlock(bp, new TrackChunkSpec { ModuleType = TrackSegmentModuleType.SplitTwinBridge }, GateChunk(EndlessObstacleType.HeavySmashWall));
+                    AddRhythmBlock(bp, new TrackChunkSpec { ModuleType = TrackSegmentModuleType.JumpRampOverAbyss }, MultiHoleChunk(2, true, EndlessPickupType.StarScore));
                     break;
 
-                case 14: // 12. Yüzey Tuzakları: Mıknatıs Alanı, Yapışkan Zemin, Zıplama Pedi
-                    bp.Chunks.Add(HazardChunk(SurfaceHazardKind.MagneticField));
-                    bp.Chunks.Add(HazardChunk(SurfaceHazardKind.StickyFloor));
-                    bp.Chunks.Add(HazardChunk(SurfaceHazardKind.JumpPad));
+                case 14: // Yüzey Tuzakları + Hareketli Engeller
+                    AddRhythmBlock(bp, HazardChunk(SurfaceHazardKind.MagneticField), GateChunk(EndlessObstacleType.VerticalCrusherGate));
+                    AddRhythmBlock(bp, HazardChunk(SurfaceHazardKind.StickyFloor), GateChunk(EndlessObstacleType.SwingingPendulum));
+                    AddRhythmBlock(bp, HazardChunk(SurfaceHazardKind.JumpPad), GateChunk(EndlessObstacleType.HeavySmashWall, true, EndlessPickupType.StarScore));
                     break;
 
-                default: // 13. Lazer Kesici + Renk Eşleştirme Kapısı
-                    bp.Chunks.Add(new TrackChunkSpec
-                    {
-                        ModuleType = TrackSegmentModuleType.LaserSlicerGate,
-                        LaserKind = LaserGateKind.BlueVerticalAutoSplitter
-                    });
-                    bp.Chunks.Add(new TrackChunkSpec
-                    {
-                        ModuleType = TrackSegmentModuleType.ColorMatchSection,
-                        ColorIndex = 0
-                    });
+                default: // Master Mix: Lazer Kesici + Renk Eşleştirme + Çoklu Delik + Hareketli İkiz
+                    AddRhythmBlock(bp,
+                        new TrackChunkSpec { ModuleType = TrackSegmentModuleType.LaserSlicerGate, LaserKind = LaserGateKind.BlueVerticalAutoSplitter },
+                        GateChunk(EndlessObstacleType.MovingTwinTunnels));
+                    AddRhythmBlock(bp,
+                        new TrackChunkSpec { ModuleType = TrackSegmentModuleType.ColorMatchSection, ColorIndex = 0 },
+                        MultiHoleChunk(2, true, EndlessPickupType.StarScore));
+                    AddRhythmBlock(bp, GateChunk(EndlessObstacleType.SlidingHoleWall), GateChunk(EndlessObstacleType.HeavySmashWall, true, EndlessPickupType.SpeedBoost));
                     break;
             }
+        }
+
+        private static void AddRhythmBlock(JellyLevelBlueprint bp, TrackChunkSpec first, TrackChunkSpec second)
+        {
+            bp.Chunks.Add(first);
+            bp.Chunks.Add(EmptyRunwayChunk()); // Preparation / breathing runway
+            bp.Chunks.Add(second);
+            bp.Chunks.Add(EmptyRunwayChunk()); // Recovery runway before next tension beat
         }
 
         private static TrackChunkSpec EmptyRunwayChunk()

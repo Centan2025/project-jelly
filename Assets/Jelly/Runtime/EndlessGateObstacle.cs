@@ -173,14 +173,14 @@ namespace Jelly
             CurrentOpeningCenterX = centerX;
         }
 
-        public Phase2ObstacleEvaluation EvaluateCoreObstacle(float totalMass, float centerX, bool isSplit)
+        public Phase2ObstacleEvaluation EvaluateCoreObstacle(float totalMass, float centerX, bool isSplit, float activeMorphAxis = 0f)
         {
             switch (obstacleType)
             {
                 case EndlessObstacleType.SmallCenterHole:
-                    return Phase2CoreObstacleEvaluator.EvaluateSmallCenterHole(totalMass, centerX, isSplit, maxAllowedMassForSmallHole);
+                    return Phase2CoreObstacleEvaluator.EvaluateSmallCenterHole(totalMass, centerX, isSplit, maxAllowedMassForSmallHole, 0.88f, activeMorphAxis);
                 case EndlessObstacleType.VerticalCrusherGate:
-                    return Phase2CoreObstacleEvaluator.EvaluateVerticalCrusherGate(totalMass, centerX, isSplit, CurrentCrusherBottomY, maxAllowedMassForSmallHole);
+                    return Phase2CoreObstacleEvaluator.EvaluateVerticalCrusherGate(totalMass, centerX, isSplit, CurrentCrusherBottomY, maxAllowedMassForSmallHole, activeMorphAxis);
                 case EndlessObstacleType.HeavySmashWall:
                     return Phase2CoreObstacleEvaluator.EvaluateHeavySmashWall(totalMass, centerX, isSplit, minRequiredMassForSmash);
                 case EndlessObstacleType.TwinSplitTunnels:
@@ -190,11 +190,15 @@ namespace Jelly
                         multiHoleConfig ?? MultiHoleWallConfig.CreateSizeChoicePreset(),
                         totalMass, centerX, isSplit);
                 case EndlessObstacleType.FlexibleSqueezeGate:
-                    return Phase2CoreObstacleEvaluator.EvaluateFlexibleSqueezeGate(totalMass, centerX, isSplit);
+                    return Phase2CoreObstacleEvaluator.EvaluateFlexibleSqueezeGate(
+                        activeMorphAxis >= 0.45f ? totalMass * 0.78f : totalMass,
+                        centerX, isSplit);
                 case EndlessObstacleType.MassScaleGate:
                     return Phase2CoreObstacleEvaluator.EvaluateMassScaleGate(totalMass, centerX, isSplit);
                 case EndlessObstacleType.SlidingHoleWall:
-                    return Phase2CoreObstacleEvaluator.EvaluateSlidingHoleWall(totalMass, centerX, isSplit, CurrentOpeningCenterX);
+                    return Phase2CoreObstacleEvaluator.EvaluateSlidingHoleWall(
+                        activeMorphAxis >= 0.45f ? totalMass * 0.82f : totalMass,
+                        centerX, isSplit, CurrentOpeningCenterX);
                 case EndlessObstacleType.MicroShatterGate:
                     return Phase2CoreObstacleEvaluator.EvaluateMicroShatterGate(totalMass, centerX, isSplit);
                 default:
@@ -239,17 +243,17 @@ namespace Jelly
         {
             switch (obstacleType)
             {
-                case EndlessObstacleType.SmallCenterHole: return new Color(0.62f, 0.36f, 0.96f);
+                case EndlessObstacleType.SmallCenterHole: return new Color(1.00f, 0.79f, 0.16f);
                 case EndlessObstacleType.TwinSplitTunnels:
-                case EndlessObstacleType.MovingTwinTunnels: return new Color(0.84f, 0.36f, 1.00f);
-                case EndlessObstacleType.HeavySmashWall: return new Color(0.28f, 0.88f, 1.00f);
-                case EndlessObstacleType.MultiHoleDecisionWall: return new Color(1.00f, 0.82f, 0.24f);
-                case EndlessObstacleType.VerticalCrusherGate: return new Color(1.00f, 0.78f, 0.18f);
+                case EndlessObstacleType.MovingTwinTunnels: return new Color(0.97f, 0.43f, 0.50f);
+                case EndlessObstacleType.HeavySmashWall: return new Color(0.17f, 0.86f, 0.98f);
+                case EndlessObstacleType.MultiHoleDecisionWall: return new Color(1.00f, 0.79f, 0.16f);
+                case EndlessObstacleType.VerticalCrusherGate: return new Color(1.00f, 0.62f, 0.11f);
                 case EndlessObstacleType.SlidingDoorWall:
-                case EndlessObstacleType.PincerShutters: return new Color(0.20f, 0.85f, 0.98f);
+                case EndlessObstacleType.PincerShutters: return new Color(0.97f, 0.43f, 0.50f);
                 case EndlessObstacleType.SwingingPendulum:
-                case EndlessObstacleType.SpinnerBar: return new Color(0.96f, 0.45f, 0.92f);
-                default: return new Color(1.00f, 0.80f, 0.22f);
+                case EndlessObstacleType.SpinnerBar: return new Color(1.00f, 0.62f, 0.11f);
+                default: return new Color(1.00f, 0.79f, 0.16f);
             }
         }
 

@@ -60,14 +60,14 @@ namespace Jelly
             SetJellyTint(new Color(0.14f, 0.80f, 1.00f, 0.96f));
         }
 
-        public void SetJellyTint(Color tint)
+        public void SetJellyTint(Color tint, float powerGlow = 0f)
         {
             if (_meshRenderer == null)
                 _meshRenderer = GetComponent<MeshRenderer>();
             if (_meshRenderer == null)
                 return;
 
-            Material mat = BlenderKitModelSpawner.GetOrCreateGlossyJellyMaterial(tint);
+            Material mat = BlenderKitModelSpawner.GetOrCreateGlossyJellyMaterial(tint, powerGlow);
             if (_meshRenderer.sharedMaterial != mat)
             {
                 _meshRenderer.sharedMaterial = mat;

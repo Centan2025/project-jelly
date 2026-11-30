@@ -93,6 +93,20 @@ namespace Jelly
         private float _deckBaseY;
         private int _currentDyeColorIndex = -1; // -1=Default, 0=Cyan, 1=Gold, 2=Magenta
 
+        private const float BaseCameraFov = 52f;
+        public float ActiveMorphAxis { get; private set; } // -1 = Wide/Flat, 0 = Neutral, +1 = Tall/Thin
+        public event System.Action<string, Color> OnFloatingFeedback;
+
+        private float _targetMorphAxis;
+        private float _morphVelocity;
+        private float _hitStopTimer;
+        private float _invulnerableTimer;
+        private Color _lastAppliedJellyTint = new Color(-1f, -1f, -1f, -1f);
+        private float _lastAppliedPowerGlow = -1f;
+        private bool _shadowDiscMaterialApplied;
+        private TrailRenderer _primaryTrail;
+        private TrailRenderer _secondaryTrail;
+
         private Vector2 _dragPrevPos;
         private bool _dragging;
         private float _uiSteerHoldDir;
@@ -105,12 +119,9 @@ namespace Jelly
         private float _displayedMass = 90f;
         private float _wobbleAmplitude;
         private float _wobblePhase;
-        private float _trailSpawnTimer;
         private float _cameraFovPunch;
         private float _cameraShakeTimer;
         private float _cameraShakeAmp;
-        private float _lastTapTime = -1f;
-        private Vector2 _pointerDownPos;
         private Material _skyboxMat;
         private Volume _globalPostVolume;
         private static float _activeCurveScale = 1.0f;
@@ -134,71 +145,71 @@ namespace Jelly
 
         private static readonly BiomePalette[] Biomes = new BiomePalette[]
         {
-            new BiomePalette // 0: Oyuncak Su Parkı (Alternatif 1 Ana Tema)
+            new BiomePalette // 0: Oyuncak Su Parkı (Concept A: Warm Golden-Sand Water Slide)
             {
                 Name = "SU PARKI",
-                SkyColor = new Color(0.24f, 0.76f, 1.00f),
-                RoadSurfaceColor = Color.white,
-                CurbColor = new Color(0.26f, 0.84f, 0.94f),
-                StripeColor = new Color(0.04f, 0.74f, 0.72f),
-                PropColor = new Color(0.98f, 0.42f, 0.28f),
+                SkyColor = new Color(0.42f, 0.80f, 1.00f),
+                RoadSurfaceColor = new Color(0.95f, 0.78f, 0.56f), // Warm Sunlit Golden-Sand Slide
+                CurbColor = new Color(0.94f, 0.74f, 0.50f),        // Seamless Curved Slide Lip
+                StripeColor = new Color(0.92f, 0.73f, 0.49f),
+                PropColor = new Color(0.98f, 0.44f, 0.42f),        // Coral Arch Accent
                 CloudColor = Color.white
             },
-            new BiomePalette // 1: Şeker Ülkesi (Candy)
+            new BiomePalette // 1: Şeker Ülkesi (Soft Pastel Toy-Box Candy)
             {
                 Name = "ŞEKER ÜLKESİ",
-                SkyColor = new Color(0.58f, 0.34f, 0.78f),
-                RoadSurfaceColor = new Color(0.44f, 0.24f, 0.64f),
-                CurbColor = new Color(1.00f, 0.42f, 0.74f),
-                StripeColor = new Color(1.00f, 0.84f, 0.28f),
-                PropColor = new Color(1.00f, 0.36f, 0.64f),
-                CloudColor = new Color(1.00f, 0.88f, 0.96f)
+                SkyColor = new Color(1.00f, 0.72f, 0.85f),
+                RoadSurfaceColor = new Color(0.96f, 0.94f, 0.92f), // Vanilla Cream Road
+                CurbColor = new Color(1.00f, 0.37f, 0.61f),        // Bubblegum Pink Curb
+                StripeColor = new Color(0.91f, 0.85f, 0.82f),
+                PropColor = new Color(0.48f, 0.38f, 1.00f),
+                CloudColor = new Color(1.00f, 0.95f, 0.98f)
             },
-            new BiomePalette // 2: Buz Kristal (Ice)
+            new BiomePalette // 2: Buz Kristal (Glacier Pastel + Warm Accent)
             {
                 Name = "BUZ KRİSTAL",
-                SkyColor = new Color(0.20f, 0.54f, 0.82f),
-                RoadSurfaceColor = new Color(0.24f, 0.38f, 0.70f),
-                CurbColor = new Color(0.40f, 0.96f, 1.00f),
-                StripeColor = new Color(0.55f, 0.94f, 1.00f),
-                PropColor = new Color(0.36f, 0.88f, 0.98f),
-                CloudColor = new Color(0.90f, 0.98f, 1.00f)
+                SkyColor = new Color(0.61f, 0.89f, 1.00f),
+                RoadSurfaceColor = new Color(0.89f, 0.93f, 0.96f), // Crisp Snow-Grey Road
+                CurbColor = new Color(0.22f, 0.71f, 1.00f),
+                StripeColor = new Color(0.77f, 0.86f, 0.92f),
+                PropColor = new Color(1.00f, 0.54f, 0.30f),        // Warm Coral Crystals for contrast
+                CloudColor = new Color(0.95f, 0.99f, 1.00f)
             },
-            new BiomePalette // 3: Volkanik Jel (Lava-Jelly)
+            new BiomePalette // 3: Volkanik Jel (Sunset Coral Toy-Box)
             {
                 Name = "VOLKANİK JEL",
-                SkyColor = new Color(0.28f, 0.16f, 0.38f),
-                RoadSurfaceColor = new Color(0.26f, 0.18f, 0.42f),
-                CurbColor = new Color(1.00f, 0.52f, 0.16f),
-                StripeColor = new Color(1.00f, 0.34f, 0.22f),
-                PropColor = new Color(1.00f, 0.64f, 0.18f),
-                CloudColor = new Color(0.96f, 0.76f, 0.68f)
+                SkyColor = new Color(1.00f, 0.61f, 0.45f),
+                RoadSurfaceColor = new Color(0.91f, 0.87f, 0.83f), // Warm Basalt Cream
+                CurbColor = new Color(1.00f, 0.43f, 0.18f),
+                StripeColor = new Color(0.83f, 0.76f, 0.72f),
+                PropColor = new Color(0.31f, 0.80f, 0.77f),        // Complementary Teal Props
+                CloudColor = new Color(1.00f, 0.88f, 0.80f)
             },
-            new BiomePalette // 4: Uzay Jel (Neon/Galaksi)
+            new BiomePalette // 4: Uzay Jel (Soft Twilight Toy-Box)
             {
                 Name = "UZAY JEL",
-                SkyColor = new Color(0.14f, 0.12f, 0.34f),
-                RoadSurfaceColor = new Color(0.20f, 0.16f, 0.46f),
-                CurbColor = new Color(0.86f, 0.28f, 1.00f),
-                StripeColor = new Color(0.18f, 0.94f, 0.98f),
-                PropColor = new Color(0.68f, 0.34f, 1.00f),
-                CloudColor = new Color(0.82f, 0.78f, 1.00f)
+                SkyColor = new Color(0.24f, 0.20f, 0.47f),
+                RoadSurfaceColor = new Color(0.85f, 0.86f, 0.94f), // Light Moonstone (high figure-ground contrast)
+                CurbColor = new Color(0.36f, 0.88f, 0.90f),
+                StripeColor = new Color(0.72f, 0.75f, 0.88f),
+                PropColor = new Color(1.00f, 0.82f, 0.40f),
+                CloudColor = new Color(0.86f, 0.84f, 1.00f)
             }
         };
 
         private static readonly Color[] SkinPaletteColors = new Color[]
         {
-            new Color(0.12f, 0.78f, 1.00f, 0.94f), // 0: Mavi Jöle (Varsayılan)
-            new Color(0.16f, 0.95f, 0.48f, 0.94f), // 1: Zümrüt Jöle
-            new Color(0.76f, 0.32f, 1.00f, 0.94f), // 2: Kristal Mor
-            new Color(1.00f, 0.76f, 0.16f, 0.94f), // 3: Altın Jöle
-            new Color(1.00f, 0.36f, 0.72f, 0.94f), // 4: Pembe Şeker
-            new Color(0.24f, 0.96f, 0.88f, 0.94f)  // 5: Galaksi Neon
+            new Color(1.00f, 0.35f, 0.21f, 1.00f), // 0: Mercan Turuncu (Yüksek Kontrast Varsayılan)
+            new Color(0.12f, 0.78f, 1.00f, 1.00f), // 1: Mavi Jöle
+            new Color(0.18f, 0.90f, 0.42f, 1.00f), // 2: Zümrüt Lime
+            new Color(0.76f, 0.32f, 1.00f, 1.00f), // 3: Kristal Mor
+            new Color(1.00f, 0.76f, 0.16f, 1.00f), // 4: Altın Jöle
+            new Color(1.00f, 0.28f, 0.62f, 1.00f)  // 5: Çilek Pembe
         };
 
         private static readonly string[] SkinNames = new string[]
         {
-            "Mavi Jöle", "Zümrüt Jöle", "Mor Kristal", "Altın Jöle", "Pembe Şeker", "Neon Galaksi"
+            "Mercan Jöle", "Mavi Jöle", "Zümrüt Lime", "Mor Kristal", "Altın Jöle", "Çilek Pembe"
         };
 
         private static readonly string[] TrailNames = new string[]
@@ -314,6 +325,14 @@ namespace Jelly
             SlowTimeTimer = 0f;
             EndlessGateObstacle.GlobalObstacleTimeScale = 1.0f;
             _bounceCooldown = 0f;
+            _hitStopTimer = 0f;
+            _invulnerableTimer = 0f;
+            ActiveMorphAxis = 0f;
+            _targetMorphAxis = 0f;
+            _morphVelocity = 0f;
+            _lastAppliedJellyTint = new Color(-1f, -1f, -1f, -1f);
+            _lastAppliedPowerGlow = -1f;
+            _shadowDiscMaterialApplied = false;
             _speedBoostTimer = 0f;
             _manualSplitCooldown = 0f;
 
@@ -523,18 +542,18 @@ namespace Jelly
                 mainCamera.backgroundColor = b.SkyColor;
             }
 
-            mainCamera.fieldOfView = 54f;
+            mainCamera.fieldOfView = BaseCameraFov;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
             RenderSettings.fogStartDistance = 68f;
             RenderSettings.fogEndDistance = 155f;
             RenderSettings.fogColor = Color.Lerp(b.SkyColor, Color.white, 0.34f);
 
-            // Studio Trilight ambient lighting & balanced key directional light (prevents white blow-out)
+            // Balanced Trilight ambient (darker shadows so 3D form & directional shadows pop cleanly)
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = Color.Lerp(b.SkyColor, Color.white, 0.25f);
-            RenderSettings.ambientEquatorColor = Color.Lerp(b.SkyColor, b.CurbColor, 0.22f);
-            RenderSettings.ambientGroundColor = new Color(0.18f, 0.56f, 0.68f);
+            RenderSettings.ambientSkyColor = Color.Lerp(b.SkyColor, Color.white, 0.12f) * 0.68f;
+            RenderSettings.ambientEquatorColor = Color.Lerp(b.SkyColor, b.RoadSurfaceColor, 0.35f) * 0.58f;
+            RenderSettings.ambientGroundColor = Color.Lerp(b.RoadSurfaceColor, b.SkyColor, 0.45f) * 0.42f;
 
             Light keyLight = RenderSettings.sun;
             if (keyLight == null)
@@ -547,11 +566,12 @@ namespace Jelly
             }
             if (keyLight != null)
             {
-                keyLight.intensity = 1.08f;
-                keyLight.color = new Color(1.00f, 0.97f, 0.93f);
+                // Golden-hour sunlight from front-left: illuminates arches & jelly cleanly while casting warm shadows to bottom-right!
+                keyLight.intensity = 1.28f;
+                keyLight.color = new Color(1.00f, 0.94f, 0.84f);
                 keyLight.shadows = LightShadows.Soft;
-                keyLight.shadowStrength = 0.52f;
-                keyLight.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
+                keyLight.shadowStrength = 0.76f;
+                keyLight.transform.rotation = Quaternion.Euler(34f, 42f, 0f);
             }
 
             EnsureWaterparkOceanPlane(b);
@@ -567,40 +587,63 @@ namespace Jelly
 
         private void EnsureGlobalPostProcessingVolume()
         {
-            if (_globalPostVolume != null) return;
-            var existing = FindAnyObjectByType<Volume>();
-            if (existing != null && existing.isGlobal)
+            if (_globalPostVolume == null)
             {
-                _globalPostVolume = existing;
-                return;
+                var existing = FindAnyObjectByType<Volume>();
+                if (existing != null && existing.isGlobal)
+                {
+                    _globalPostVolume = existing;
+                }
+                else
+                {
+                    var volGo = new GameObject("JellyPostProcessingVolume");
+                    volGo.transform.SetParent(trackRoot != null ? trackRoot : transform, false);
+                    _globalPostVolume = volGo.AddComponent<Volume>();
+                    _globalPostVolume.isGlobal = true;
+                    _globalPostVolume.priority = 10f;
+                }
             }
 
-            var volGo = new GameObject("JellyPostProcessingVolume");
-            volGo.transform.SetParent(trackRoot != null ? trackRoot : transform, false);
-            _globalPostVolume = volGo.AddComponent<Volume>();
-            _globalPostVolume.isGlobal = true;
-            _globalPostVolume.priority = 10f;
+            VolumeProfile profile = _globalPostVolume.sharedProfile;
+            if (profile == null)
+            {
+                profile = ScriptableObject.CreateInstance<VolumeProfile>();
+                _globalPostVolume.sharedProfile = profile;
+            }
 
-            var profile = ScriptableObject.CreateInstance<VolumeProfile>();
-            var tonemapping = profile.Add<Tonemapping>(true);
+            if (!profile.TryGet(out Tonemapping tonemapping))
+                tonemapping = profile.Add<Tonemapping>(true);
+            tonemapping.active = true;
             tonemapping.mode.overrideState = true;
             tonemapping.mode.value = TonemappingMode.ACES;
 
-            var bloom = profile.Add<Bloom>(true);
+            if (!profile.TryGet(out Bloom bloom))
+                bloom = profile.Add<Bloom>(true);
+            bloom.active = true;
             bloom.threshold.overrideState = true;
             bloom.threshold.value = 1.15f;
             bloom.intensity.overrideState = true;
-            bloom.intensity.value = 0.16f;
+            bloom.intensity.value = 0.18f;
             bloom.scatter.overrideState = true;
             bloom.scatter.value = 0.48f;
 
-            var vignette = profile.Add<Vignette>(true);
-            vignette.intensity.overrideState = true;
-            vignette.intensity.value = 0.16f;
-            vignette.smoothness.overrideState = true;
-            vignette.smoothness.value = 0.35f;
+            if (!profile.TryGet(out ColorAdjustments colorAdj))
+                colorAdj = profile.Add<ColorAdjustments>(true);
+            colorAdj.active = true;
+            colorAdj.saturation.overrideState = true;
+            colorAdj.saturation.value = 14f;
+            colorAdj.contrast.overrideState = true;
+            colorAdj.contrast.value = 8f;
+            colorAdj.postExposure.overrideState = true;
+            colorAdj.postExposure.value = 0.05f;
 
-            _globalPostVolume.sharedProfile = profile;
+            if (!profile.TryGet(out Vignette vignette))
+                vignette = profile.Add<Vignette>(true);
+            vignette.active = true;
+            vignette.intensity.overrideState = true;
+            vignette.intensity.value = 0.14f;
+            vignette.smoothness.overrideState = true;
+            vignette.smoothness.value = 0.38f;
         }
 
         private void EnsurePlayerObjects()
@@ -737,43 +780,34 @@ namespace Jelly
             faceRig.localPosition = Vector3.zero;
             faceRig.localRotation = Quaternion.identity;
 
-            Color eyeDark = new Color(0.05f, 0.07f, 0.11f, 1f);
+            Color eyeDark = new Color(0.06f, 0.08f, 0.14f, 1f);
+            // Forward-facing cute mascot eyes perched on the upper front-top dome (looking down the track like Concept A!)
             for (int s = -1; s <= 1; s += 2)
             {
-                var eye = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                eye.name = s < 0 ? "EyeL" : "EyeR";
-                DestroyCollider(eye);
-                eye.transform.SetParent(faceRig, false);
-                eye.transform.localPosition = new Vector3(s * 0.145f, 0.205f, -0.425f);
-                eye.transform.localRotation = Quaternion.Euler(-28f, 0f, 0f);
-                eye.transform.localScale = new Vector3(0.115f, 0.125f, 0.075f);
-                LevelLoader.ApplyMaterialOrColor(eye, null, eyeDark);
+                var eyeWhite = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                eyeWhite.name = s < 0 ? "EyeWhiteL" : "EyeWhiteR";
+                DestroyCollider(eyeWhite);
+                eyeWhite.transform.SetParent(faceRig, false);
+                eyeWhite.transform.localPosition = new Vector3(s * 0.20f, 0.275f, 0.24f);
+                eyeWhite.transform.localRotation = Quaternion.Euler(18f, s * 16f, 0f);
+                eyeWhite.transform.localScale = new Vector3(0.165f, 0.175f, 0.125f);
+                LevelLoader.ApplyMaterialOrColor(eyeWhite, null, Color.white);
+
+                var pupil = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                pupil.name = "Pupil";
+                DestroyCollider(pupil);
+                pupil.transform.SetParent(eyeWhite.transform, false);
+                pupil.transform.localPosition = new Vector3(0f, 0.06f, 0.32f);
+                pupil.transform.localScale = new Vector3(0.62f, 0.62f, 0.55f);
+                LevelLoader.ApplyMaterialOrColor(pupil, null, eyeDark);
 
                 var glint = GameObject.CreatePrimitive(PrimitiveType.Sphere);
                 glint.name = "EyeGlint";
                 DestroyCollider(glint);
-                glint.transform.SetParent(eye.transform, false);
-                glint.transform.localPosition = new Vector3(-0.22f, 0.24f, -0.48f);
-                glint.transform.localScale = new Vector3(0.38f, 0.38f, 0.38f);
+                glint.transform.SetParent(pupil.transform, false);
+                glint.transform.localPosition = new Vector3(-0.24f, 0.28f, 0.40f);
+                glint.transform.localScale = new Vector3(0.32f, 0.32f, 0.32f);
                 LevelLoader.ApplyMaterialOrColor(glint, null, Color.white);
-            }
-
-            // Cute 3-dot curved smile arc ('◡')
-            Vector3[] smilePts =
-            {
-                new Vector3(-0.048f, 0.135f, -0.452f),
-                new Vector3( 0.000f, 0.118f, -0.458f),
-                new Vector3( 0.048f, 0.135f, -0.452f)
-            };
-            for (int m = 0; m < smilePts.Length; m++)
-            {
-                var dot = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                dot.name = $"SmileArc_{m}";
-                DestroyCollider(dot);
-                dot.transform.SetParent(faceRig, false);
-                dot.transform.localPosition = smilePts[m];
-                dot.transform.localScale = new Vector3(0.036f, 0.032f, 0.032f);
-                LevelLoader.ApplyMaterialOrColor(dot, null, eyeDark);
             }
         }
 
@@ -913,8 +947,16 @@ namespace Jelly
             }
 
             float dt = Time.deltaTime;
+            if (_hitStopTimer > 0f)
+            {
+                _hitStopTimer = Mathf.Max(0f, _hitStopTimer - dt);
+                UpdateCameraSmooth(dt);
+                return;
+            }
+
             if (StatusBannerTimer > 0f) StatusBannerTimer -= dt;
             if (_bounceCooldown > 0f) _bounceCooldown -= dt;
+            if (_invulnerableTimer > 0f) _invulnerableTimer = Mathf.Max(0f, _invulnerableTimer - dt);
             if (_speedBoostTimer > 0f) _speedBoostTimer -= dt;
             if (_manualSplitCooldown > 0f) _manualSplitCooldown -= dt;
             if (MagnetTimer > 0f) MagnetTimer -= dt;
@@ -935,12 +977,15 @@ namespace Jelly
                 ToggleManualSplitMerge();
             }
 
-            // 1. Sample horizontal steering + Bottom UI `<` / `>` buttons + Surface Hazard modifiers
+            // 1. Sample horizontal steering + vertical Active Morph (W/S, Up/Down, or vertical drag)
             float rawKeySteer = _uiSteerHoldDir;
+            float keyMorphInput = 0f;
             if (kb != null)
             {
                 if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) rawKeySteer -= 1f;
                 if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) rawKeySteer += 1f;
+                if (kb.wKey.isPressed || kb.upArrowKey.isPressed) keyMorphInput += 1f;
+                if (kb.sKey.isPressed || kb.downArrowKey.isPressed) keyMorphInput -= 1f;
             }
             rawKeySteer = Mathf.Clamp(rawKeySteer, -1f, 1f);
             _uiSteerHoldDir = 0f;
@@ -955,54 +1000,34 @@ namespace Jelly
             _smoothedSteerInput = Mathf.MoveTowards(_smoothedSteerInput, rawKeySteer, accelRate * dt);
 
             float dragDeltaOffset = 0f;
+            bool pointerActive = false;
             float screenWidth = Mathf.Max(400f, Screen.width);
+            float screenHeight = Mathf.Max(600f, Screen.height);
             float topSafePauseZone = Screen.height * 0.90f; // Only exclude top-most HUD bar
             var ts = Touchscreen.current;
             if (ts != null && ts.primaryTouch.press.isPressed)
             {
                 Vector2 p = ts.primaryTouch.position.ReadValue();
-                if (ts.primaryTouch.press.wasPressedThisFrame && p.y < topSafePauseZone)
-                {
-                    float now = Time.unscaledTime;
-                    if (now - _lastTapTime < 0.28f && Vector2.Distance(p, _pointerDownPos) < screenWidth * 0.08f)
-                    {
-                        ToggleManualSplitMerge();
-                        _lastTapTime = -1f;
-                    }
-                    else
-                    {
-                        _lastTapTime = now;
-                        _pointerDownPos = p;
-                    }
-                }
                 if (p.y < topSafePauseZone)
                 {
+                    pointerActive = true;
                     if (!_dragging) { _dragging = true; _dragPrevPos = p; }
-                    dragDeltaOffset = ((p.x - _dragPrevPos.x) / screenWidth) * roadWidth * 1.18f;
+                    Vector2 delta = p - _dragPrevPos;
+                    dragDeltaOffset = (delta.x / screenWidth) * roadWidth * 2.05f;
+                    _targetMorphAxis = Mathf.Clamp(_targetMorphAxis + (delta.y / screenHeight) * 4.2f, -1f, 1f);
                     _dragPrevPos = p;
                 }
             }
             else if (Mouse.current != null && Mouse.current.leftButton.isPressed)
             {
                 Vector2 p = Mouse.current.position.ReadValue();
-                if (Mouse.current.leftButton.wasPressedThisFrame && p.y < topSafePauseZone)
-                {
-                    float now = Time.unscaledTime;
-                    if (now - _lastTapTime < 0.28f && Vector2.Distance(p, _pointerDownPos) < screenWidth * 0.08f)
-                    {
-                        ToggleManualSplitMerge();
-                        _lastTapTime = -1f;
-                    }
-                    else
-                    {
-                        _lastTapTime = now;
-                        _pointerDownPos = p;
-                    }
-                }
                 if (p.y < topSafePauseZone)
                 {
+                    pointerActive = true;
                     if (!_dragging) { _dragging = true; _dragPrevPos = p; }
-                    dragDeltaOffset = ((p.x - _dragPrevPos.x) / screenWidth) * roadWidth * 1.18f;
+                    Vector2 delta = p - _dragPrevPos;
+                    dragDeltaOffset = (delta.x / screenWidth) * roadWidth * 2.05f;
+                    _targetMorphAxis = Mathf.Clamp(_targetMorphAxis + (delta.y / screenHeight) * 4.2f, -1f, 1f);
                     _dragPrevPos = p;
                 }
             }
@@ -1010,6 +1035,22 @@ namespace Jelly
             {
                 _dragging = false;
             }
+
+            // Active Morph spring return to neutral when neither vertical key nor drag is holding a shape
+            if (Mathf.Abs(keyMorphInput) > 0.01f)
+            {
+                _targetMorphAxis = Mathf.MoveTowards(_targetMorphAxis, keyMorphInput, dt * 6.5f);
+            }
+            else if (!pointerActive)
+            {
+                _targetMorphAxis = Mathf.MoveTowards(_targetMorphAxis, 0f, dt * 4.2f);
+            }
+            else
+            {
+                // Gentle decay while dragging horizontally so shape naturally relaxes unless actively dragged vertically
+                _targetMorphAxis = Mathf.MoveTowards(_targetMorphAxis, 0f, dt * 0.85f);
+            }
+            ActiveMorphAxis = Mathf.SmoothDamp(ActiveMorphAxis, _targetMorphAxis, ref _morphVelocity, 0.075f, 18f, dt);
 
             // Mass-responsive steering agility: lighter jelly is snappier, giant jelly feels heavier
             float massAgility = Mathf.Lerp(1.22f, 0.80f, Mathf.InverseLerp(45f, 160f, CurrentMass));
@@ -1037,7 +1078,7 @@ namespace Jelly
 
             CurrentLateralOffset = Mathf.Clamp(nextOffset, -maxOffset, maxOffset);
 
-            // 2. Advance along the course + Update Vertical Jump / Double-Decker Elevation
+            // 2. Advance along the course + Update Vertical Jump / Double-Decker Elevation (continuous forward flow)
             float levelSpeedMult = _currentBlueprint != null ? _currentBlueprint.SpeedMultiplier : 1f;
             float speed = Mathf.Min(maxForwardSpeed, baseForwardSpeed * levelSpeedMult);
             if (_speedBoostTimer > 0f)
@@ -1047,7 +1088,11 @@ namespace Jelly
             if (_onStickyFloor)
                 speed *= 0.68f;
             if (_bounceCooldown > 0f)
-                speed = -7.2f;
+            {
+                // Elastic spring knockback so the player physically bounces off solid walls instead of clipping through!
+                float tBounce = Mathf.Clamp01(_bounceCooldown / 0.32f);
+                speed = -5.6f * tBounce;
+            }
 
             CurrentDistance = Mathf.Max(0f, CurrentDistance + speed * dt);
 
@@ -1381,44 +1426,53 @@ namespace Jelly
             float idlePulse = Mathf.Sin(liveTime * 5.2f) * 0.032f;
             float moveWave = forwardDelta > 0.001f ? Mathf.Sin(CurrentDistance * 2.4f) * 0.038f : 0f;
             float wobble = Mathf.Sin(_wobblePhase) * _wobbleAmplitude + idlePulse + moveWave;
-            float scaleX = diameter * (0.98f + stretchPhase * 0.32f + wobble);
-            float scaleY = diameter * Mathf.Max(0.68f, 1.02f - stretchPhase * 0.18f - wobble * 0.55f);
-            float scaleZ = diameter * (0.98f - stretchPhase * 0.10f - wobble * 0.20f);
+            // Volume-preserving Active Morph scale (+1 = Tall/Thin for narrow gates, -1 = Wide/Flat for pistons)
+            float morphX = ActiveMorphAxis >= 0f
+                ? Mathf.Lerp(1f, 0.62f, ActiveMorphAxis)
+                : Mathf.Lerp(1f, 1.42f, -ActiveMorphAxis);
+            float morphY = ActiveMorphAxis >= 0f
+                ? Mathf.Lerp(1f, 1.48f, ActiveMorphAxis)
+                : Mathf.Lerp(1f, 0.54f, -ActiveMorphAxis);
+            float morphZ = ActiveMorphAxis >= 0f
+                ? Mathf.Lerp(1f, 0.85f, ActiveMorphAxis)
+                : Mathf.Lerp(1f, 1.12f, -ActiveMorphAxis);
+
+            float scaleX = diameter * (0.98f + stretchPhase * 0.32f + wobble) * morphX;
+            float scaleY = diameter * Mathf.Max(0.45f, 1.02f - stretchPhase * 0.18f - wobble * 0.55f) * morphY;
+            float scaleZ = diameter * (0.98f - stretchPhase * 0.10f - wobble * 0.20f) * morphZ;
             Vector3 jellyScale = new Vector3(scaleX, scaleY, scaleZ);
             Quaternion bankRot = roadRot * Quaternion.Euler(0f, 0f, -_smoothedSteerInput * 11f);
 
+            // Separate Skin Color from Mass State: Body color = Skin (or Dye Gate), Giant Mass = Golden Fresnel Power Aura!
             Color baseSkin = SkinPaletteColors[Mathf.Clamp(SelectedSkinIndex, 0, SkinPaletteColors.Length - 1)];
-            Color stateTint;
-            if (_currentDyeColorIndex >= 0 && _currentDyeColorIndex < DyeColors.Length)
+            Color stateTint = (_currentDyeColorIndex >= 0 && _currentDyeColorIndex < DyeColors.Length)
+                ? DyeColors[_currentDyeColorIndex]
+                : baseSkin;
+            float powerGlow = CurrentMass >= 115f ? Mathf.Clamp01(Mathf.InverseLerp(110f, 135f, CurrentMass)) : 0f;
+
+            // Dirty-flag material update (zero redundant GetComponentInChildren / Material churn per frame)
+            if (Mathf.Abs(stateTint.r - _lastAppliedJellyTint.r) > 0.005f ||
+                Mathf.Abs(stateTint.g - _lastAppliedJellyTint.g) > 0.005f ||
+                Mathf.Abs(stateTint.b - _lastAppliedJellyTint.b) > 0.005f ||
+                Mathf.Abs(powerGlow - _lastAppliedPowerGlow) > 0.05f)
             {
-                stateTint = DyeColors[_currentDyeColorIndex];
-            }
-            else if (SelectedSkinIndex == 0)
-            {
-                // Reference Section 1: Toy Waterpark saturated aqua-turquoise jelly (never pale white!)
-                stateTint = CurrentMass >= 115f
-                    ? new Color(0.10f, 0.88f, 0.48f, 0.96f)
-                    : (CurrentMass <= 75f ? new Color(0.08f, 0.82f, 0.92f, 0.96f) : new Color(0.04f, 0.78f, 0.90f, 0.96f));
-            }
-            else
-            {
-                stateTint = CurrentMass >= 115f
-                    ? Color.Lerp(baseSkin, new Color(0.16f, 0.98f, 0.52f, 0.95f), 0.45f)
-                    : baseSkin;
+                _lastAppliedJellyTint = stateTint;
+                _lastAppliedPowerGlow = powerGlow;
+                BlenderKitModelSpawner.ApplyJellySkinMaterial(primaryPlayer.gameObject, stateTint, powerGlow);
+                if (_secondarySplitVisual != null)
+                    BlenderKitModelSpawner.ApplyJellySkinMaterial(_secondarySplitVisual, stateTint, powerGlow);
+                UpdateTrailColors(stateTint);
             }
 
-            LevelLoader.ApplyMaterialOrColor(primaryPlayer.gameObject, jellyMaterial, stateTint);
-            BlenderKitModelSpawner.ApplyJellySkinMaterial(primaryPlayer.gameObject, stateTint);
-            if (_secondarySplitVisual != null)
+            if (!_shadowDiscMaterialApplied)
             {
-                LevelLoader.ApplyMaterialOrColor(_secondarySplitVisual, jellyMaterial, stateTint);
-                BlenderKitModelSpawner.ApplyJellySkinMaterial(_secondarySplitVisual, stateTint);
+                _shadowDiscMaterialApplied = true;
+                Color contactShadowCol = new Color(0.12f, 0.16f, 0.24f, 0.44f);
+                if (_primaryShadowDisc != null)
+                    BlenderKitModelSpawner.ApplySoftShadowDiscMaterial(_primaryShadowDisc, contactShadowCol);
+                if (_secondaryShadowDisc != null)
+                    BlenderKitModelSpawner.ApplySoftShadowDiscMaterial(_secondaryShadowDisc, contactShadowCol);
             }
-            Color contactShadowCol = new Color(0.05f, 0.26f, 0.32f, 0.58f);
-            if (_primaryShadowDisc != null)
-                BlenderKitModelSpawner.ApplySoftShadowDiscMaterial(_primaryShadowDisc, contactShadowCol);
-            if (_secondaryShadowDisc != null)
-                BlenderKitModelSpawner.ApplySoftShadowDiscMaterial(_secondaryShadowDisc, contactShadowCol);
             if (_shieldBubbleVisual != null && _shieldBubbleVisual.activeSelf != HasShield)
                 _shieldBubbleVisual.SetActive(HasShield);
 
@@ -1504,21 +1558,70 @@ namespace Jelly
                 }
             }
 
-            // Spawn subtle trail droplets behind the player when moving forward
-            if (Application.isPlaying && forwardDelta > 0.01f && SelectedTrailIndex > 0)
+            // Zero-GC TrailRenderer: only emit sleek glow ribbon during SpeedBoost (prevents boxy band under jelly)
+            if (Application.isPlaying)
             {
-                _trailSpawnTimer -= dt;
-                if (_trailSpawnTimer <= 0f)
+                EnsureJellyTrailRenderers(stateTint);
+                bool emitTrail = forwardDelta > 0.01f && CurrentScreen == JellyScreenMode.Playing && _speedBoostTimer > 0f;
+                if (_primaryTrail != null)
                 {
-                    _trailSpawnTimer = 0.09f;
-                    var trailDot = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                    DestroyCollider(trailDot);
-                    trailDot.transform.position = primaryPlayer.transform.position - (roadRot * Vector3.forward) * (diameter * 0.45f);
-                    trailDot.transform.localScale = Vector3.one * 0.18f;
-                    LevelLoader.ApplyMaterialOrColor(trailDot, null, stateTint);
-                    Destroy(trailDot, 0.32f);
+                    _primaryTrail.emitting = emitTrail;
+                    _primaryTrail.startWidth = Mathf.Clamp(scaleX * 0.26f, 0.14f, 0.36f);
+                }
+                if (_secondaryTrail != null)
+                {
+                    _secondaryTrail.emitting = emitTrail && _secondarySplitVisual != null && _secondarySplitVisual.activeSelf;
+                    _secondaryTrail.startWidth = Mathf.Clamp(scaleX * 0.22f, 0.12f, 0.30f);
                 }
             }
+        }
+
+        private void EnsureJellyTrailRenderers(Color tint)
+        {
+            if (_primaryTrail == null && primaryPlayer != null)
+                _primaryTrail = CreateConfiguredTrail(primaryPlayer.transform, "JellyTrailPrimary", tint);
+            if (_secondaryTrail == null && _secondarySplitVisual != null)
+                _secondaryTrail = CreateConfiguredTrail(_secondarySplitVisual.transform, "JellyTrailSecondary", tint);
+        }
+
+        private static TrailRenderer CreateConfiguredTrail(Transform parent, string name, Color tint)
+        {
+            var existing = parent.Find(name);
+            GameObject go = existing != null ? existing.gameObject : new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = new Vector3(0f, -0.18f, -0.22f);
+
+            var tr = go.GetComponent<TrailRenderer>();
+            if (tr == null) tr = go.AddComponent<TrailRenderer>();
+            tr.time = 0.26f;
+            tr.minVertexDistance = 0.14f;
+            tr.startWidth = 0.36f;
+            tr.endWidth = 0.02f;
+            tr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            tr.receiveShadows = false;
+            if (tr.sharedMaterial == null)
+            {
+                Shader sh = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
+                tr.sharedMaterial = new Material(sh) { name = "JellyTrailMat" };
+            }
+            ApplyTrailGradient(tr, tint);
+            return tr;
+        }
+
+        private void UpdateTrailColors(Color tint)
+        {
+            if (_primaryTrail != null) ApplyTrailGradient(_primaryTrail, tint);
+            if (_secondaryTrail != null) ApplyTrailGradient(_secondaryTrail, tint);
+        }
+
+        private static void ApplyTrailGradient(TrailRenderer tr, Color tint)
+        {
+            var grad = new Gradient();
+            grad.SetKeys(
+                new[] { new GradientColorKey(tint, 0f), new GradientColorKey(Color.Lerp(tint, Color.white, 0.5f), 1f) },
+                new[] { new GradientAlphaKey(0.45f, 0f), new GradientAlphaKey(0f, 1f) }
+            );
+            tr.colorGradient = grad;
         }
 
         public void ApplyPickup(EndlessPickupType type, float amount, Vector3 pickupWorldPos = default)
@@ -1657,29 +1760,19 @@ namespace Jelly
         {
             if (!Application.isPlaying) return;
 
-            // Shockwave / Sıçrama Ring on ground
-            var ring = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            ring.name = "JellyImpactWaveRing";
-            var rc = ring.GetComponent<Collider>();
-            if (rc != null) Destroy(rc);
-            ring.transform.position = pos + Vector3.down * 0.2f;
-            ring.transform.localScale = new Vector3(1.45f, 0.02f, 1.45f);
-            LevelLoader.ApplyMaterialOrColor(ring, null, new Color(col.r, col.g, col.b, 0.75f));
-            Destroy(ring, 0.35f);
-
             for (int i = 0; i < count; i++)
             {
                 var drop = GameObject.CreatePrimitive(PrimitiveType.Sphere);
                 drop.name = "JellySplashDrop";
                 var c = drop.GetComponent<Collider>();
                 if (c != null) Destroy(c);
-                drop.transform.position = pos + Random.insideUnitSphere * 0.35f;
-                drop.transform.localScale = Vector3.one * Random.Range(0.12f, 0.26f);
+                drop.transform.position = pos + Random.insideUnitSphere * 0.32f;
+                drop.transform.localScale = Vector3.one * Random.Range(0.10f, 0.22f);
                 LevelLoader.ApplyMaterialOrColor(drop, null, col);
                 var rb = drop.AddComponent<Rigidbody>();
                 rb.mass = 0.08f;
                 rb.linearVelocity = new Vector3(Random.Range(-3.5f, 3.5f), Random.Range(2.5f, 5.5f), Random.Range(1f, 6f));
-                Destroy(drop, 0.75f);
+                Destroy(drop, 0.65f);
             }
         }
 
@@ -1759,7 +1852,7 @@ namespace Jelly
                 case EndlessObstacleType.SlidingHoleWall:
                 case EndlessObstacleType.MicroShatterGate:
                 {
-                    Phase2ObstacleEvaluation eval = obs.EvaluateCoreObstacle(CurrentMass, CurrentLateralOffset, IsSplit);
+                    Phase2ObstacleEvaluation eval = obs.EvaluateCoreObstacle(CurrentMass, CurrentLateralOffset, IsSplit, ActiveMorphAxis);
                     switch (eval.Outcome)
                     {
                         case Phase2ObstacleOutcome.CleanPass:
@@ -2083,6 +2176,8 @@ namespace Jelly
             if (primaryPlayer != null)
                 SpawnJellySplash(primaryPlayer.transform.position, new Color(0.25f, 0.98f, 0.65f), 8);
             int mult = Mathf.Clamp(1 + ComboCount / 2, 1, 5);
+            string popupText = mult > 1 ? $"+{basePoints * mult}  x{mult}!" : $"+{basePoints}";
+            OnFloatingFeedback?.Invoke(popupText, mult > 1 ? new Color(1.00f, 0.82f, 0.16f) : new Color(0.18f, 0.92f, 0.48f));
             SetBanner(mult > 1 ? $"{bannerMsg} [🔥 x{mult} KOMBO!]" : bannerMsg, 2.2f);
         }
 
@@ -2159,31 +2254,37 @@ namespace Jelly
                 _wobblePhase = 0f;
                 if (primaryPlayer != null)
                     SpawnJellySplash(primaryPlayer.transform.position, new Color(0.88f, 0.38f, 1.00f), 12);
-                SetBanner("🛡 KALKAN DARBEYİ ENGELLEDİ! Kütle kaybetmeden geçtin!", 2.5f);
+                OnFloatingFeedback?.Invoke("KALKAN!", new Color(0.68f, 0.38f, 1.00f));
+                SetBanner("🛡 KALKAN DARBEYİ ENGELLEDİ!", 2.5f);
                 return;
             }
 
+            // Solid physical barrier: stop in front of wall, elastic knockback, DO NOT phase through wall!
             ComboCount = 0;
             obs.hasBouncedOnce = true;
-            _wobbleAmplitude = 0.42f;
+            // Keep obs.resolved = false so player MUST align, morph, shrink, or split to pass!
+            CurrentDistance = Mathf.Min(CurrentDistance, obs.trackZ - 0.55f);
+            _bounceCooldown = 0.32f;
+            _hitStopTimer = 0.04f;
+            _wobbleAmplitude = 0.48f;
             _wobblePhase = 0f;
-            _cameraShakeTimer = 0.24f;
-            _cameraShakeAmp = 0.18f;
+            _cameraShakeTimer = 0.22f;
+            _cameraShakeAmp = 0.20f;
             _audio?.PlayWallThud(SoundEnabled, VibrationEnabled);
             TriggerDeformerWallImpact();
-            CurrentMass -= 22f;
+            CurrentMass -= 20f;
+            OnFloatingFeedback?.Invoke("ÇARPTIN! -20", new Color(1.00f, 0.22f, 0.30f));
 
             if (primaryPlayer != null)
-                SpawnJellySplash(primaryPlayer.transform.position, new Color(0.78f, 0.28f, 0.98f), 11);
+                SpawnJellySplash(primaryPlayer.transform.position, _lastAppliedJellyTint.a > 0f ? _lastAppliedJellyTint : new Color(1.00f, 0.35f, 0.21f), 14);
 
             if (CurrentMass < 22f)
             {
-                TriggerGameOver("💥 DUVARA ÇARPA ÇARPA JÖLE TÜKENDİ!");
+                TriggerGameOver("💥 DUVARA ÇARPTIN — JÖLE TÜKENDİ!");
                 return;
             }
 
-            _bounceCooldown = 0.46f;
-            SetBanner(reason, 2.8f);
+            SetBanner(reason, 2.2f);
         }
 
         private void TriggerGameOver(string reason)
@@ -2580,55 +2681,14 @@ namespace Jelly
             float barrierHeight = 0.62f;
             float roadThickness = 0.45f;
 
-            // Main ceramic tile track surface (3-lane warm-cream & mint tiles)
-            CreateSubRibbonObject(chunkGo.transform, "RoadSurfaceMesh", zStart, zEnd, steps, -halfRoad, +halfRoad, -roadThickness, 0f, yOffset, customRoadColor ?? biome.RoadSurfaceColor);
-            // Turquoise outer track trim skirt
-            CreateSubRibbonObject(chunkGo.transform, "LeftSideSkirt", zStart, zEnd, steps, -halfRoad - 0.16f, -halfRoad, -roadThickness - 0.06f, 0.08f, yOffset, new Color(0.22f, 0.80f, 0.90f));
-            CreateSubRibbonObject(chunkGo.transform, "RightSideSkirt", zStart, zEnd, steps, +halfRoad, +halfRoad + 0.16f, -roadThickness - 0.06f, 0.08f, yOffset, new Color(0.22f, 0.80f, 0.90f));
+            // Seamless single-piece warm water-slide surface (no busy bathroom tile grid or center dashed line!)
+            Color slideCol = customRoadColor ?? biome.RoadSurfaceColor;
+            CreateSubRibbonObject(chunkGo.transform, "RoadSurfaceMesh", zStart, zEnd, steps, -halfRoad, +halfRoad, -roadThickness, 0f, yOffset, slideCol);
 
-            // Crisp dashed teal center stripe
-            int dashCount = 4;
-            float segLen = (zEnd - zStart) / dashCount;
-            for (int d = 0; d < dashCount; d++)
-            {
-                float dStart = zStart + d * segLen + segLen * 0.18f;
-                float dEnd = zStart + (d + 1) * segLen - segLen * 0.18f;
-                CreateSubRibbonObject(chunkGo.transform, "CenterStripeMesh", dStart, dEnd, Mathf.Max(2, steps / dashCount), -0.065f, +0.065f, 0.0f, 0.016f, yOffset, biome.StripeColor);
-            }
-
-            // Chunky Cylindrical Waterpark Bumper Tubes (Alternating Coral-Orange & Aqua every 6m, matching Alternative 1!)
-            int railSegs = 2;
-            float rLen = (zEnd - zStart) / railSegs;
-            for (int r = 0; r < railSegs; r++)
-            {
-                float rz0 = zStart + r * rLen + 0.05f;
-                float rz1 = zStart + (r + 1) * rLen - 0.05f;
-                int subSteps = Mathf.Max(4, steps / railSegs);
-                bool leftCoral = ((Mathf.FloorToInt(rz0 / 6f) + 0) % 2) == 0;
-                Color leftCol = leftCoral ? biome.PropColor : biome.CurbColor;
-                Color rightCol = leftCoral ? biome.CurbColor : biome.PropColor;
-                CreateExtrudedTubeObject(chunkGo.transform, "LeftBumperTube", rz0, rz1, subSteps, -halfRoad - 0.14f, yOffset + 0.28f, 0.28f, leftCol);
-                CreateExtrudedTubeObject(chunkGo.transform, "RightBumperTube", rz0, rz1, subSteps, +halfRoad + 0.14f, yOffset + 0.28f, 0.28f, rightCol);
-            }
-
-            // Stacked Double Forward Chevron Pairs (>>) left & right of centerline
-            float zMid = (zStart + zEnd) * 0.5f;
-            Color chevCol = new Color(0.16f, 0.88f, 0.96f);
-            for (int pair = 0; pair < 2; pair++)
-            {
-                EvaluateRoadCurve(zMid - 0.26f + pair * 0.52f, out Vector3 cPos, out Quaternion cRot, out Vector3 cRight);
-                Vector3 cUp = cRot * Vector3.up;
-                for (int lane = -1; lane <= 1; lane += 2)
-                {
-                    Vector3 laneCenter = cPos + cRight * (lane * 1.38f) + cUp * (yOffset + 0.018f);
-                    var chevL = CreateWallBlock(chunkGo.transform, "RoadChevronL", Vector3.zero, new Vector3(0.46f, 0.015f, 0.11f), null, chevCol);
-                    chevL.transform.position = laneCenter - cRight * 0.15f;
-                    chevL.transform.rotation = cRot * Quaternion.Euler(0f, -34f, 0f);
-                    var chevR = CreateWallBlock(chunkGo.transform, "RoadChevronR", Vector3.zero, new Vector3(0.46f, 0.015f, 0.11f), null, chevCol);
-                    chevR.transform.position = laneCenter + cRight * 0.15f;
-                    chevR.transform.rotation = cRot * Quaternion.Euler(0f, 34f, 0f);
-                }
-            }
+            // Smooth rounded water-slide curved side walls matching the track surface
+            Color lipCol = Color.Lerp(slideCol, biome.CurbColor, 0.55f);
+            CreateExtrudedTubeObject(chunkGo.transform, "LeftBumperTube", zStart, zEnd, steps, -halfRoad - 0.12f, yOffset + 0.24f, 0.32f, lipCol);
+            CreateExtrudedTubeObject(chunkGo.transform, "RightBumperTube", zStart, zEnd, steps, +halfRoad + 0.12f, yOffset + 0.24f, 0.32f, lipCol);
 
             return chunkGo;
         }
@@ -2663,21 +2723,77 @@ namespace Jelly
                 float side = (i % 2 == 0) ? -1f : 1f;
                 float x = side * (16f + (i % 3) * 5.5f);
 
-                // 3-Tier Stacked Pastel Jelly Mould Tower rising from the pool horizon
-                var tower = new GameObject($"PastelJellyTower_{i}").transform;
-                tower.SetParent(_parallaxFarRoot, false);
-                tower.localPosition = new Vector3(x, -1.35f, z);
-                int tiers = (i % 2 == 0) ? 3 : 2;
-                for (int t = 0; t < tiers; t++)
+                // Concept A Tropical Palm Island rising gently from the turquoise pool (replaces abstract cylinder towers)
+                var islRoot = new GameObject($"TropicalPalmIsland_{i}").transform;
+                islRoot.SetParent(_parallaxFarRoot, false);
+                islRoot.localPosition = new Vector3(x, -1.30f, z);
+                islRoot.localRotation = Quaternion.Euler(0f, i * 47f, 0f);
+
+                var foam = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                DestroyCollider(foam);
+                foam.transform.SetParent(islRoot, false);
+                foam.transform.localPosition = new Vector3(0f, 0.04f, 0f);
+                foam.transform.localScale = new Vector3(7.4f, 0.06f, 7.4f);
+                LevelLoader.ApplyMaterialOrColor(foam, null, new Color(0.84f, 0.96f, 1.00f));
+
+                var sand = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                DestroyCollider(sand);
+                sand.transform.SetParent(islRoot, false);
+                sand.transform.localPosition = new Vector3(0f, 0.35f, 0f);
+                sand.transform.localScale = new Vector3(6.4f, 1.85f, 6.4f);
+                LevelLoader.ApplyMaterialOrColor(sand, null, new Color(0.96f, 0.84f, 0.62f));
+
+                var grass = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                DestroyCollider(grass);
+                grass.transform.SetParent(islRoot, false);
+                grass.transform.localPosition = new Vector3(0f, 0.85f, 0f);
+                grass.transform.localScale = new Vector3(4.5f, 1.15f, 4.5f);
+                LevelLoader.ApplyMaterialOrColor(grass, null, new Color(0.36f, 0.80f, 0.44f));
+
+                int palmCount = (i % 2 == 0) ? 2 : 1;
+                for (int pt = 0; pt < palmCount; pt++)
                 {
-                    var tierCyl = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                    DestroyCollider(tierCyl);
-                    tierCyl.name = $"JellyTier_{t}";
-                    tierCyl.transform.SetParent(tower, false);
-                    float w = 5.4f - t * 0.85f;
-                    tierCyl.transform.localPosition = new Vector3(0f, 1.3f + t * 2.4f, 0f);
-                    tierCyl.transform.localScale = new Vector3(w, 1.25f, w);
-                    LevelLoader.ApplyMaterialOrColor(tierCyl, null, jellyTowerCols[(i + t) % jellyTowerCols.Length]);
+                    var palm = new GameObject($"PalmTree_{pt}").transform;
+                    palm.SetParent(islRoot, false);
+                    palm.localPosition = new Vector3(pt == 0 ? -0.7f : 1.0f, 1.15f, pt == 0 ? 0.2f : -0.5f);
+                    float lean = pt == 0 ? -14f : 18f;
+                    palm.localRotation = Quaternion.Euler(lean * 0.4f, pt * 110f, lean);
+                    float scaleH = pt == 0 ? 1.0f : 0.78f;
+
+                    for (int seg = 0; seg < 3; seg++)
+                    {
+                        var tr = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                        DestroyCollider(tr);
+                        tr.transform.SetParent(palm, false);
+                        tr.transform.localPosition = new Vector3(seg * 0.14f, (0.55f + seg * 1.05f) * scaleH, 0f);
+                        tr.transform.localRotation = Quaternion.Euler(0f, 0f, -seg * 6f);
+                        tr.transform.localScale = new Vector3(0.42f - seg * 0.06f, 0.62f * scaleH, 0.42f - seg * 0.06f);
+                        LevelLoader.ApplyMaterialOrColor(tr, null, new Color(0.68f, 0.44f, 0.24f));
+                    }
+
+                    Vector3 crownPos = new Vector3(0.36f, 3.25f * scaleH, 0f);
+                    for (int f = 0; f < 6; f++)
+                    {
+                        var frond = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                        DestroyCollider(frond);
+                        frond.transform.SetParent(palm, false);
+                        float ang = f * 60f * Mathf.Deg2Rad;
+                        frond.transform.localPosition = crownPos + new Vector3(Mathf.Cos(ang) * 1.15f, 0.05f, Mathf.Sin(ang) * 1.15f);
+                        frond.transform.localRotation = Quaternion.Euler(22f * Mathf.Sin(ang), -f * 60f, -22f * Mathf.Cos(ang));
+                        frond.transform.localScale = new Vector3(2.4f * scaleH, 0.26f, 0.85f * scaleH);
+                        LevelLoader.ApplyMaterialOrColor(frond, null, new Color(0.24f, 0.72f, 0.34f));
+                    }
+                }
+
+                if (i % 2 == 0)
+                {
+                    var mtn = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                    DestroyCollider(mtn);
+                    mtn.name = $"DistantMountain_{i}";
+                    mtn.transform.SetParent(_parallaxFarRoot, false);
+                    mtn.transform.localPosition = new Vector3(side * 34f, -2.0f, z + 18f);
+                    mtn.transform.localScale = new Vector3(18f, 11f, 14f);
+                    LevelLoader.ApplyMaterialOrColor(mtn, null, Color.Lerp(biome.SkyColor, new Color(0.54f, 0.74f, 0.88f), 0.55f));
                 }
 
                 // Big puffy white cartoon cloud clusters well above the horizon towers!
@@ -2756,51 +2872,8 @@ namespace Jelly
                 else
                 {
                     // Playful Tilted Candy Buoy (matching the pink/purple antenna buoys in Alternative 1!)
-                    var buoy = new GameObject($"WaterparkBuoy_{i}").transform;
-                    buoy.SetParent(_parallaxMidRoot, false);
-                    buoy.position = waterPos;
-                    buoy.rotation = Quaternion.Euler(8f, i * 40f, side * -12f);
-                    _floatingIslands.Add(buoy);
-
-                    Color bCol = buoyColors[(i / 2) % buoyColors.Length];
-                    var collar = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                    DestroyCollider(collar);
-                    collar.name = "BuoyRim";
-                    collar.transform.SetParent(buoy, false);
-                    collar.transform.localScale = new Vector3(2.8f, 0.24f, 2.8f);
-                    LevelLoader.ApplyMaterialOrColor(collar, null, new Color(1.00f, 0.46f, 0.28f));
-
-                    var dome = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                    DestroyCollider(dome);
-                    dome.name = "BuoyBell";
-                    dome.transform.SetParent(buoy, false);
-                    dome.transform.localPosition = new Vector3(0f, 0.35f, 0f);
-                    dome.transform.localScale = new Vector3(2.3f, 1.45f, 2.3f);
-                    LevelLoader.ApplyMaterialOrColor(dome, null, bCol);
-
-                    var ring = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                    DestroyCollider(ring);
-                    ring.name = "BuoyCapRing";
-                    ring.transform.SetParent(buoy, false);
-                    ring.transform.localPosition = new Vector3(0f, 1.05f, 0f);
-                    ring.transform.localScale = new Vector3(0.95f, 0.14f, 0.95f);
-                    LevelLoader.ApplyMaterialOrColor(ring, null, new Color(1f, 0.84f, 0.88f));
-
-                    var mast = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                    DestroyCollider(mast);
-                    mast.name = "BuoyMast";
-                    mast.transform.SetParent(buoy, false);
-                    mast.transform.localPosition = new Vector3(0f, 1.55f, 0f);
-                    mast.transform.localScale = new Vector3(0.22f, 0.55f, 0.22f);
-                    LevelLoader.ApplyMaterialOrColor(mast, null, Color.Lerp(bCol, Color.white, 0.35f));
-
-                    var topper = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                    DestroyCollider(topper);
-                    topper.name = "BuoyTopper";
-                    topper.transform.SetParent(buoy, false);
-                    topper.transform.localPosition = new Vector3(0f, 2.15f, 0f);
-                    topper.transform.localScale = new Vector3(0.68f, 0.68f, 0.68f);
-                    LevelLoader.ApplyMaterialOrColor(topper, null, bCol);
+                    // Keep open turquoise water clean like Concept A (no antenna buoys)
+                    continue;
                 }
             }
         }
@@ -2821,10 +2894,11 @@ namespace Jelly
             if (_waterOceanPlane != null)
             {
                 _waterOceanPlane.position = new Vector3(CurrentLateralOffset * 0.4f, -1.35f, CurrentDistance + 140f);
-                if (_waterOceanMat != null)
+                if (_waterOceanMat != null && (_waterOceanMat.HasProperty("_MainTex") || _waterOceanMat.HasProperty("_BaseMap")))
                 {
                     Vector2 off = new Vector2(Mathf.Sin(t * 0.25f) * 0.06f, (t * 0.045f) % 1f);
-                    _waterOceanMat.mainTextureOffset = off;
+                    if (_waterOceanMat.HasProperty("_MainTex"))
+                        _waterOceanMat.mainTextureOffset = off;
                     if (_waterOceanMat.HasProperty("_BaseMap"))
                         _waterOceanMat.SetTextureOffset("_BaseMap", off);
                 }
@@ -2897,11 +2971,12 @@ namespace Jelly
                         }
                     }
 
-                    float edge = Mathf.Clamp01(1f - (d2 - d1) * 5.4f);
-                    float caustic = Mathf.Pow(edge, 2.5f);
-                    byte r = (byte)Mathf.Lerp(24f, 232f, caustic);
-                    byte g = (byte)Mathf.Lerp(198f, 253f, caustic);
-                    byte b = (byte)Mathf.Lerp(242f, 255f, caustic);
+                    float edge = Mathf.Clamp01(1f - (d2 - d1) * 4.2f);
+                    float caustic = Mathf.Pow(edge, 3.4f) * 0.48f;
+                    // Deep tropical pool turquoise with subtle sunlit ripples (no harsh neon wireframe look)
+                    byte r = (byte)Mathf.Lerp(16f, 140f, caustic);
+                    byte g = (byte)Mathf.Lerp(126f, 224f, caustic);
+                    byte b = (byte)Mathf.Lerp(184f, 246f, caustic);
                     pixels[y * size + x] = new Color32(r, g, b, 255);
                 }
             }
@@ -2919,25 +2994,43 @@ namespace Jelly
                 DestroyCollider(waterGo);
                 waterGo.transform.SetParent(trackRoot != null ? trackRoot : transform, false);
                 waterGo.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
-                waterGo.transform.localScale = new Vector3(420f, 900f, 1f);
+                waterGo.transform.localScale = new Vector3(460f, 950f, 1f);
                 _waterOceanPlane = waterGo.transform;
 
                 var mr = waterGo.GetComponent<MeshRenderer>();
-                LevelLoader.ApplyMaterialOrColor(waterGo, null, Color.white);
-                if (mr != null && mr.sharedMaterial != null)
+                if (mr != null)
                 {
-                    _waterOceanMat = new Material(mr.sharedMaterial) { name = "WaterparkOceanMat" };
-                    var tex = GetOrCreateWaterCausticsTexture();
-                    _waterOceanMat.mainTexture = tex;
-                    _waterOceanMat.mainTextureScale = new Vector2(6f, 13f);
-                    if (_waterOceanMat.HasProperty("_BaseMap"))
+                    Shader waterSh = Resources.Load<Shader>("Shaders/StylizedWater") ?? Shader.Find("ProjectJelly/StylizedWater");
+                    if (waterSh != null)
                     {
-                        _waterOceanMat.SetTexture("_BaseMap", tex);
-                        _waterOceanMat.SetTextureScale("_BaseMap", new Vector2(6f, 13f));
+                        _waterOceanMat = new Material(waterSh) { name = "WaterparkStylizedWaterMat" };
+                        mr.sharedMaterial = _waterOceanMat;
                     }
-                    if (_waterOceanMat.HasProperty("_Smoothness")) _waterOceanMat.SetFloat("_Smoothness", 0.55f);
-                    mr.sharedMaterial = _waterOceanMat;
+                    else
+                    {
+                        LevelLoader.ApplyMaterialOrColor(waterGo, null, Color.white);
+                        if (mr.sharedMaterial != null)
+                        {
+                            _waterOceanMat = new Material(mr.sharedMaterial) { name = "WaterparkOceanMat" };
+                            var tex = GetOrCreateWaterCausticsTexture();
+                            _waterOceanMat.mainTexture = tex;
+                            _waterOceanMat.mainTextureScale = new Vector2(6f, 13f);
+                            mr.sharedMaterial = _waterOceanMat;
+                        }
+                    }
+                    mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    mr.receiveShadows = false;
                 }
+            }
+
+            if (_waterOceanMat != null && _waterOceanMat.HasProperty("_ShallowColor"))
+            {
+                Color shallow = Color.Lerp(new Color(0.04f, 0.56f, 0.72f), biome.SkyColor * 0.75f, 0.18f);
+                Color deep = Color.Lerp(new Color(0.02f, 0.30f, 0.48f), biome.SkyColor * 0.42f, 0.18f);
+                Color horizon = Color.Lerp(biome.SkyColor, Color.white, 0.35f);
+                _waterOceanMat.SetColor("_ShallowColor", shallow);
+                _waterOceanMat.SetColor("_DeepColor", deep);
+                _waterOceanMat.SetColor("_HorizonColor", horizon);
             }
             _waterOceanPlane.position = new Vector3(CurrentLateralOffset * 0.4f, -1.35f, CurrentDistance + 140f);
         }
@@ -2947,46 +3040,24 @@ namespace Jelly
         private static Texture2D GetOrCreateRoadGridTexture()
         {
             if (_cachedRoadGridTex != null) return _cachedRoadGridTex;
-            const int size = 256;
+            const int size = 128;
             _cachedRoadGridTex = new Texture2D(size, size, TextureFormat.RGBA32, true)
             {
-                name = "ProceduralRoadGrid",
+                name = "ProceduralSmoothSlideTex",
                 wrapMode = TextureWrapMode.Repeat,
                 filterMode = FilterMode.Bilinear
             };
-            // Top surface maps to UV X in [0.25 .. 0.75] (pixels 64..192):
-            // Left Mint Lane = 64..105 | Center Warm Vanilla-Cream Lane = 108..148 | Right Mint Lane = 151..192
-            Color32 creamTile = new Color32(255, 248, 228, 255);
-            Color32 mintTile = new Color32(208, 242, 220, 255);
-            Color32 mintAlt = new Color32(200, 236, 214, 255);
-            Color32 groutLine = new Color32(168, 204, 188, 255);
-            Color32 sideWall = new Color32(186, 226, 208, 255);
-
+            // Clean smooth warm water-slide surface with soft concave edge shading (zero tile grid lines)
             Color32[] pixels = new Color32[size * size];
             for (int y = 0; y < size; y++)
             {
-                bool yGrout = (y % 85) < 2;
-                int rowIdx = (y / 85) & 1;
                 for (int x = 0; x < size; x++)
                 {
-                    if (x < 64 || x > 192)
-                    {
-                        pixels[y * size + x] = sideWall;
-                        continue;
-                    }
-                    bool xGrout = (x == 64) || (x >= 106 && x <= 107) || (x >= 149 && x <= 150) || (x == 192);
-                    if (xGrout || yGrout)
-                    {
-                        pixels[y * size + x] = groutLine;
-                    }
-                    else if (x > 107 && x < 149)
-                    {
-                        pixels[y * size + x] = creamTile;
-                    }
-                    else
-                    {
-                        pixels[y * size + x] = (rowIdx == 0) ? mintTile : mintAlt;
-                    }
+                    float u = x / (float)size;
+                    float edgeDist = Mathf.Abs(u - 0.5f) * 2f;
+                    float shade = Mathf.Lerp(1.0f, 0.90f, Mathf.SmoothStep(0.35f, 0.58f, edgeDist));
+                    byte v = (byte)Mathf.Clamp(Mathf.RoundToInt(shade * 255f), 215, 255);
+                    pixels[y * size + x] = new Color32(v, v, v, 255);
                 }
             }
             _cachedRoadGridTex.SetPixels32(pixels);
@@ -3824,14 +3895,15 @@ namespace Jelly
             if (mainCamera == null) return;
 
             EvaluateRoadCurve(CurrentDistance, out Vector3 roadCenter, out _, out Vector3 roadRight);
-            EvaluateRoadCurve(CurrentDistance + 9.6f, out Vector3 lookAheadPt, out _, out _);
+            EvaluateRoadCurve(CurrentDistance + 14.5f, out Vector3 lookAheadPt, out _, out _);
 
             float elev = _deckBaseY + _airborneY * 0.45f;
             Vector3 horizForward = new Vector3(lookAheadPt.x - roadCenter.x, 0f, lookAheadPt.z - roadCenter.z).normalized;
-            Vector3 camPos = roadCenter - horizForward * 5.9f + Vector3.up * (5.45f + elev) + roadRight * (CurrentLateralOffset * 0.24f);
+            // Lower, cinematic 3/4 runner camera showcasing curving water slide & tropical horizon (matches Concept A)
+            Vector3 camPos = roadCenter - horizForward * 5.2f + Vector3.up * (3.45f + elev) + roadRight * (CurrentLateralOffset * 0.28f);
             mainCamera.transform.position = camPos;
-            mainCamera.transform.rotation = Quaternion.LookRotation((lookAheadPt + Vector3.up * (elev - 0.30f)) - camPos, Vector3.up);
-            mainCamera.fieldOfView = 49f;
+            mainCamera.transform.rotation = Quaternion.LookRotation((lookAheadPt + Vector3.up * (elev + 0.45f)) - camPos, Vector3.up);
+            mainCamera.fieldOfView = BaseCameraFov;
         }
 
         private void UpdateCameraSmooth(float dt)
@@ -3839,26 +3911,35 @@ namespace Jelly
             if (mainCamera == null) return;
 
             EvaluateRoadCurve(CurrentDistance, out Vector3 roadCenter, out _, out Vector3 roadRight);
-            EvaluateRoadCurve(CurrentDistance + 9.6f, out Vector3 lookAheadPt, out _, out _);
+            EvaluateRoadCurve(CurrentDistance + 14.5f, out Vector3 lookAheadPt, out _, out _);
 
             float elev = _deckBaseY + _airborneY * 0.45f;
             Vector3 horizForward = new Vector3(lookAheadPt.x - roadCenter.x, 0f, lookAheadPt.z - roadCenter.z).normalized;
-            Vector3 desiredPos = roadCenter - horizForward * 5.9f + Vector3.up * (5.45f + elev) + roadRight * (CurrentLateralOffset * 0.24f);
+            Vector3 desiredPos = roadCenter - horizForward * 5.2f + Vector3.up * (3.45f + elev) + roadRight * (CurrentLateralOffset * 0.28f);
 
             if (_cameraShakeTimer > 0f)
             {
                 _cameraShakeTimer = Mathf.Max(0f, _cameraShakeTimer - dt);
-                desiredPos += Random.insideUnitSphere * (_cameraShakeAmp * (_cameraShakeTimer / 0.24f));
+                desiredPos += Random.insideUnitSphere * (_cameraShakeAmp * (_cameraShakeTimer / 0.20f));
             }
 
-            mainCamera.transform.position = Vector3.Lerp(mainCamera.transform.position, desiredPos, Mathf.Clamp01(dt * 8.5f));
+            // Frame-rate independent exponential damping with zero forward Z-lag
+            float dampXY = 1f - Mathf.Exp(-12f * dt);
+            Vector3 curPos = mainCamera.transform.position;
+            Vector3 nextPos = new Vector3(
+                Mathf.Lerp(curPos.x, desiredPos.x, dampXY),
+                Mathf.Lerp(curPos.y, desiredPos.y, dampXY),
+                desiredPos.z);
+            mainCamera.transform.position = nextPos;
 
-            Quaternion desiredRot = Quaternion.LookRotation((lookAheadPt + Vector3.up * (elev - 0.30f)) - mainCamera.transform.position, Vector3.up);
-            mainCamera.transform.rotation = Quaternion.Slerp(mainCamera.transform.rotation, desiredRot, Mathf.Clamp01(dt * 8.5f));
+            Quaternion desiredRot = Quaternion.LookRotation((lookAheadPt + Vector3.up * (elev + 0.45f)) - nextPos, Vector3.up);
+            mainCamera.transform.rotation = Quaternion.Slerp(mainCamera.transform.rotation, desiredRot, dampXY);
 
-            _cameraFovPunch = Mathf.Lerp(_cameraFovPunch, 0f, Mathf.Clamp01(dt * 7.5f));
+            float fovDamp = 1f - Mathf.Exp(-9f * dt);
+            _cameraFovPunch = Mathf.Lerp(_cameraFovPunch, 0f, fovDamp);
             float speedFov = _speedBoostTimer > 0f ? 5.5f : 0f;
-            mainCamera.fieldOfView = Mathf.Lerp(mainCamera.fieldOfView, 49f + speedFov + _cameraFovPunch, Mathf.Clamp01(dt * 10f));
+            float morphFov = Mathf.Abs(ActiveMorphAxis) * 1.4f;
+            mainCamera.fieldOfView = Mathf.Lerp(mainCamera.fieldOfView, BaseCameraFov + speedFov + morphFov + _cameraFovPunch, fovDamp);
         }
     }
 }

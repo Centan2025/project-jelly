@@ -97,15 +97,50 @@ namespace Jelly
 
         private static void TriggerLightHaptic(bool enabled)
         {
-#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
-            if (enabled) Handheld.Vibrate();
-#endif
+            if (!enabled) return;
+            TriggerNativeOneShotHaptic(14, 55);
         }
 
         private static void TriggerHeavyHaptic(bool enabled)
         {
-#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
-            if (enabled) Handheld.Vibrate();
+            if (!enabled) return;
+            TriggerNativeOneShotHaptic(38, 180);
+        }
+
+        private static void TriggerNativeOneShotHaptic(long milliseconds, int amplitude)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                using (var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
+                using (var vibrator = activity.Call<AndroidJavaObject>("getSystemService", "vibrator"))
+                {
+                    if (vibrator == null) return;
+                    using (var version = new AndroidJavaClass("android.os.Build$VERSION"))
+                    {
+                        int sdkInt = version.GetStatic<int>("SDK_INT");
+                        if (sdkInt >= 26)
+                        {
+                            using (var effectClass = new AndroidJavaClass("android.os.VibrationEffect"))
+                            using (var effect = effectClass.CallStatic<AndroidJavaObject>("createOneShot", milliseconds, Mathf.Clamp(amplitude, 1, 255)))
+                            {
+                                vibrator.Call("vibrate", effect);
+                            }
+                        }
+                        else
+                        {
+                            vibrator.Call("vibrate", milliseconds);
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Safely ignore on devices without vibrator permission/hardware
+            }
+#elif UNITY_IOS && !UNITY_EDITOR
+            if (milliseconds >= 30) Handheld.Vibrate();
 #endif
         }
 
@@ -115,14 +150,19 @@ namespace Jelly
             int len = Mathf.Max(1, Mathf.RoundToInt(sr * dur));
             var data = new float[len];
             float phase = 0f;
+            float phase2 = 0f;
             for (int i = 0; i < len; i++)
             {
                 float t = i / (float)len;
-                float freq = Mathf.Lerp(startHz, endHz, t);
+                // Elastic ease-out pitch bend for wet jelly "bloop / squish" character
+                float bendT = 1f - Mathf.Pow(1f - t, 2.2f);
+                float freq = Mathf.Lerp(startHz, endHz, bendT);
                 phase += (2f * Mathf.PI * freq) / sr;
-                float env = Mathf.Sin(t * Mathf.PI);
-                float sample = square ? Mathf.Sign(Mathf.Sin(phase)) : Mathf.Sin(phase);
-                data[i] = sample * env * amp;
+                phase2 += (2f * Mathf.PI * freq * 1.98f) / sr;
+                float env = Mathf.Sin(Mathf.Pow(t, 0.72f) * Mathf.PI);
+                float fundamental = square ? Mathf.Sign(Mathf.Sin(phase)) : Mathf.Sin(phase);
+                float harmonic = Mathf.Sin(phase2) * 0.24f * (1f - t);
+                data[i] = (fundamental * 0.82f + harmonic) * env * amp;
             }
             var clip = AudioClip.Create(name, len, 1, sr, false);
             clip.SetData(data, 0);

@@ -141,9 +141,9 @@ def build_gates(coll, label_mat):
         collar = torus("Narrow_HoleCollar", (0, cy, hole_z), hole_r + 0.08, 0.13, coll, sunny_gold,
                        rot=(math.pi / 2, 0, 0), mseg=56, nseg=20)
         place(collar, e)
-    inner_sleeve = _build_clean_hole_wall("Narrow_HoleCollarSleeve", (hole_r + 0.14) * 2.0, 0.70,
-                                          0.0, hole_z + hole_r + 0.14,
-                                          hole_z, hole_r - 0.01, coll, sunny_gold, segs=48)
+    inner_sleeve = _build_clean_hole_wall("Narrow_HoleCollarSleeve", (hole_r + 0.14) * 2.0, 0.72,
+                                          0.014, hole_z + hole_r + 0.14,
+                                          hole_z, hole_r - 0.02, coll, sunny_gold, segs=48)
     place(inner_sleeve, e)
 
     label(e, coll, "DAR GEÇİT  ·  Ø0.72-0.85 m", -1.20, 0.34, label_mat)

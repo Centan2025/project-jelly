@@ -2,22 +2,25 @@ Shader "ProjectJelly/JellySubsurface"
 {
     Properties
     {
-        _BaseColor ("Base Color", Color) = (0.14, 0.82, 1.0, 0.86)
-        _CoreColor ("Inner Core Color", Color) = (0.45, 0.96, 1.0, 1.0)
-        _RimColor ("Fresnel Rim Color", Color) = (0.85, 0.98, 1.0, 1.0)
-        _RimPower ("Rim Power", Range(1.0, 8.0)) = 2.8
-        _RimIntensity ("Rim Intensity", Range(0.0, 2.0)) = 0.85
-        _Subsurface ("Subsurface Wrap", Range(0.0, 1.5)) = 0.65
-        _SpecPower ("Specular Glossiness", Range(8.0, 256.0)) = 128.0
-        _SpecIntensity ("Specular Intensity", Range(0.0, 3.0)) = 1.65
+        _BaseColor ("Base Color", Color) = (1.0, 0.36, 0.21, 1.0)
+        _CoreColor ("Inner Core Color", Color) = (1.0, 0.70, 0.42, 1.0)
+        _RimColor ("Fresnel Rim Color", Color) = (1.0, 0.95, 0.88, 1.0)
+        _RimPower ("Rim Power", Range(1.0, 8.0)) = 2.4
+        _RimIntensity ("Rim Intensity", Range(0.0, 2.5)) = 0.95
+        _Subsurface ("Subsurface Wrap", Range(0.0, 1.5)) = 0.78
+        _SpecPower ("Specular Glossiness", Range(8.0, 256.0)) = 148.0
+        _SpecIntensity ("Specular Intensity", Range(0.0, 3.0)) = 1.85
+        _BubbleIntensity ("Interior Bubble Visibility", Range(0.0, 1.0)) = 0.42
+        _PowerGlow ("Giant Mass Power Aura", Range(0.0, 1.0)) = 0.0
+        _PowerColor ("Power Aura Color", Color) = (1.0, 0.88, 0.32, 1.0)
     }
 
     SubShader
     {
         Tags
         {
-            "RenderType" = "Transparent"
-            "Queue" = "Transparent"
+            "RenderType" = "Opaque"
+            "Queue" = "Geometry"
             "RenderPipeline" = "UniversalPipeline"
         }
 
@@ -26,13 +29,14 @@ Shader "ProjectJelly/JellySubsurface"
             Name "ForwardLit"
             Tags { "LightMode" = "UniversalForward" }
 
-            Blend SrcAlpha OneMinusSrcAlpha
             ZWrite On
             Cull Back
 
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT
             #pragma multi_compile_fog
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
@@ -49,7 +53,8 @@ Shader "ProjectJelly/JellySubsurface"
                 float4 positionCS : SV_POSITION;
                 float3 positionWS : TEXCOORD0;
                 float3 normalWS : TEXCOORD1;
-                float fogFactor : TEXCOORD2;
+                float3 positionOS : TEXCOORD2;
+                float fogFactor : TEXCOORD3;
             };
 
             CBUFFER_START(UnityPerMaterial)
@@ -61,7 +66,29 @@ Shader "ProjectJelly/JellySubsurface"
                 half _Subsurface;
                 half _SpecPower;
                 half _SpecIntensity;
+                half _BubbleIntensity;
+                half _PowerGlow;
+                half4 _PowerColor;
             CBUFFER_END
+
+            // Procedural 3D gummy air-bubble field for true gelatin depth
+            float3 Hash33(float3 p)
+            {
+                p = frac(p * float3(0.1031, 0.1030, 0.0973));
+                p += dot(p, p.yxz + 33.33);
+                return frac((p.xxy + p.yxx) * p.zyx);
+            }
+
+            float GummyBubbles(float3 p)
+            {
+                float3 cell = floor(p);
+                float3 local = frac(p);
+                float3 rnd = Hash33(cell);
+                float3 center = 0.25 + rnd * 0.50;
+                float radius = 0.09 + rnd.z * 0.11;
+                float d = length(local - center);
+                return smoothstep(radius, radius * 0.35, d) * step(0.42, rnd.x);
+            }
 
             Varyings vert(Attributes IN)
             {
@@ -72,6 +99,7 @@ Shader "ProjectJelly/JellySubsurface"
                 OUT.positionCS = posInputs.positionCS;
                 OUT.positionWS = posInputs.positionWS;
                 OUT.normalWS = normInputs.normalWS;
+                OUT.positionOS = IN.positionOS.xyz;
                 OUT.fogFactor = ComputeFogFactor(posInputs.positionCS.z);
                 return OUT;
             }
@@ -81,40 +109,50 @@ Shader "ProjectJelly/JellySubsurface"
                 float3 N = normalize(IN.normalWS);
                 float3 V = normalize(GetWorldSpaceViewDir(IN.positionWS));
 
-                Light mainLight = GetMainLight();
+                float4 shadowCoord = TransformWorldToShadowCoord(IN.positionWS);
+                Light mainLight = GetMainLight(shadowCoord);
                 float3 L = normalize(mainLight.direction);
                 float3 H = normalize(L + V);
 
-                // Wrapped diffuse + Subsurface scattering
+                half shadowAtten = lerp(0.62h, 1.0h, mainLight.shadowAttenuation);
+
+                // Wrapped diffuse + warm gummy subsurface scattering
                 float NdotL = dot(N, L);
                 float wrapDiffuse = saturate((NdotL + _Subsurface) / (1.0 + _Subsurface));
-                float backLight = pow(saturate(dot(V, -L) * 0.5 + 0.5), 2.5) * _Subsurface * 0.55;
+                float backLight = pow(saturate(dot(V, -L) * 0.5 + 0.5), 2.2) * _Subsurface * 0.62;
 
-                // Inner core vs outer translucent shell
+                // Translucent core depth + parallax interior air bubbles
                 float NdotV = saturate(dot(N, V));
-                float coreMask = pow(NdotV, 1.4);
-                half3 jellyAlbedo = lerp(_BaseColor.rgb, _CoreColor.rgb, coreMask * 0.55);
+                float coreMask = pow(NdotV, 1.25);
+                float3 viewOS = normalize(TransformWorldToObjectDir(V));
+                float3 parallaxPos = IN.positionOS - viewOS * 0.18;
+                float bubbles = (GummyBubbles(parallaxPos * 5.2 + float3(0, _Time.y * 0.12, 0)) +
+                                 GummyBubbles(parallaxPos * 8.4 - float3(0, _Time.y * 0.08, 0)) * 0.65) * coreMask;
 
-                // Studio ambient + light (balanced so crown never blows out to flat white)
-                half3 ambient = half3(0.28, 0.36, 0.42) * jellyAlbedo;
-                half3 diffuse = jellyAlbedo * mainLight.color * wrapDiffuse * 0.88;
-                half3 sssGlow = _CoreColor.rgb * backLight * 0.65;
+                half3 jellyAlbedo = lerp(_BaseColor.rgb, _CoreColor.rgb, coreMask * 0.52);
+                jellyAlbedo = lerp(jellyAlbedo, _RimColor.rgb, saturate(bubbles * _BubbleIntensity));
 
-                // Crisp wet specular highlight (compact studio glint, not giant white blob)
+                // Ground bounce + scene spherical harmonics ambient
+                half3 shAmbient = SampleSH(N) * jellyAlbedo * 0.68;
+                half3 diffuse = jellyAlbedo * mainLight.color * wrapDiffuse * shadowAtten * 0.92;
+                half3 sssGlow = _CoreColor.rgb * backLight * shadowAtten * 0.68;
+
+                // Dual studio wet-candy specular highlights (crisp pinpoint glint + soft gloss coat)
                 float NdotH = saturate(dot(N, H));
-                float specMain = pow(NdotH, _SpecPower * 1.35) * (_SpecIntensity * 0.65);
-                float specSecondary = pow(saturate(dot(N, normalize(float3(-0.4, 0.8, 0.3) + V))), _SpecPower * 0.65) * (_SpecIntensity * 0.18);
+                float specPinpoint = pow(NdotH, _SpecPower * 1.65) * (_SpecIntensity * 0.85) * mainLight.shadowAttenuation;
+                float specCoat = pow(NdotH, 24.0) * 0.16 * mainLight.shadowAttenuation;
+                float specSecondary = pow(saturate(dot(N, normalize(float3(-0.45, 0.85, 0.25) + V))), _SpecPower * 0.70) * (_SpecIntensity * 0.26);
 
-                // Fresnel rim glow
+                // Crisp juicy Fresnel rim + Giant Mass golden power aura
                 float fresnel = pow(1.0 - NdotV, _RimPower);
-                half3 rim = _RimColor.rgb * fresnel * (_RimIntensity * 0.65);
+                half3 rim = _RimColor.rgb * fresnel * (_RimIntensity * 0.68);
+                float powerFresnel = pow(1.0 - NdotV, 1.75);
+                half3 powerAura = _PowerColor.rgb * powerFresnel * (_PowerGlow * 1.45);
 
-                half3 finalRGB = ambient + diffuse + sssGlow + rim + (specMain + specSecondary);
+                half3 finalRGB = shAmbient + diffuse + sssGlow + rim + powerAura + (specPinpoint + specCoat + specSecondary);
                 finalRGB = MixFog(finalRGB, IN.fogFactor);
 
-                // Solid enough (0.95+) so road stripes underneath do not bleed through the jelly's forehead
-                half alpha = saturate(max(_BaseColor.a, 0.95) + fresnel * 0.05);
-                return half4(finalRGB, alpha);
+                return half4(finalRGB, 1.0);
             }
             ENDHLSL
         }
@@ -157,10 +195,36 @@ Shader "ProjectJelly/JellySubsurface"
                 return OUT;
             }
 
-            half4 ShadowPassFragment(Varyings IN) : SV_Target
+            half4 ShadowPassFragment(Varyings IN) : SV_Target { return 0; }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "DepthOnly"
+            Tags { "LightMode" = "DepthOnly" }
+
+            ZWrite On
+            ColorMask R
+            Cull Back
+
+            HLSLPROGRAM
+            #pragma vertex DepthOnlyVertex
+            #pragma fragment DepthOnlyFragment
+
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+            struct Attributes { float4 positionOS : POSITION; };
+            struct Varyings { float4 positionCS : SV_POSITION; };
+
+            Varyings DepthOnlyVertex(Attributes IN)
             {
-                return 0;
+                Varyings OUT;
+                OUT.positionCS = TransformObjectToHClip(IN.positionOS.xyz);
+                return OUT;
             }
+
+            half4 DepthOnlyFragment(Varyings IN) : SV_Target { return 0; }
             ENDHLSL
         }
     }
