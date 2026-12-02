@@ -2,14 +2,14 @@ Shader "ProjectJelly/ToyPlastic"
 {
     Properties
     {
-        _BaseColor ("Base Color", Color) = (0.97, 0.43, 0.50, 1.0)
+        _BaseColor ("Base Color", Color) = (0.95, 0.97, 1.0, 1.0)
         _BaseMap ("Base Map", 2D) = "white" {}
-        _Smoothness ("Smoothness", Range(0.0, 1.0)) = 0.48
-        _RimColor ("Warm Rim Color", Color) = (1.0, 0.96, 0.88, 1.0)
-        _RimIntensity ("Rim Intensity", Range(0.0, 1.5)) = 0.34
-        _RimPower ("Rim Power", Range(1.0, 8.0)) = 3.2
-        _ShadowTint ("Shadow Tint", Color) = (0.34, 0.36, 0.56, 1.0)
-        _BottomAO ("Ground Contact AO Strength", Range(0.0, 1.0)) = 0.32
+        _Smoothness ("Smoothness", Range(0.0, 1.0)) = 0.62
+        _RimColor ("Warm Rim Color", Color) = (1.0, 0.98, 0.92, 1.0)
+        _RimIntensity ("Rim Intensity", Range(0.0, 1.5)) = 0.48
+        _RimPower ("Rim Power", Range(1.0, 8.0)) = 2.8
+        _ShadowTint ("Shadow Tint", Color) = (0.34, 0.42, 0.66, 1.0)
+        _BottomAO ("Ground Contact AO Strength", Range(0.0, 1.0)) = 0.28
         _BottomAOHeight ("Ground Contact AO Height", Range(0.05, 2.0)) = 0.48
     }
 
@@ -86,36 +86,41 @@ Shader "ProjectJelly/ToyPlastic"
 
             half4 frag(Varyings IN) : SV_Target
             {
-                half3 albedo = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, IN.uv).rgb * _BaseColor.rgb;
+                half3 texCol = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, IN.uv).rgb;
+                half3 albedo = texCol * _BaseColor.rgb;
+
                 float3 N = normalize(IN.normalWS);
                 float3 V = normalize(GetWorldSpaceViewDir(IN.positionWS));
-
                 float4 shadowCoord = TransformWorldToShadowCoord(IN.positionWS);
                 Light mainLight = GetMainLight(shadowCoord);
                 float3 L = normalize(mainLight.direction);
                 float3 H = normalize(L + V);
 
-                // Soft Fall Guys / Supercell stylized diffuse wrap with cool-tinted shadows (no muddy black!)
-                float NdotL = dot(N, L);
-                float diffuseTerm = smoothstep(-0.22, 0.72, NdotL) * mainLight.shadowAttenuation;
+                // Nintendo/Pixar Toy-Coat Shading: soft wrap diffuse + luminous cool-violet shadow tint + turquoise sky/pool bounce!
+                float NdotL = saturate(dot(N, L) * 0.58 + 0.42);
+                float shadowMask = lerp(0.32, 1.0, mainLight.shadowAttenuation);
+                half3 litCol = albedo * mainLight.color * lerp(0.86h, 1.12h, NdotL);
+                half3 shdCol = albedo * _ShadowTint.rgb;
+                half3 diffuse = lerp(shdCol, litCol, shadowMask);
 
-                // Subtle upward sky bounce & ground contact ambient occlusion near Y = 0
-                float groundAO = lerp(1.0 - _BottomAO, 1.0, saturate(IN.positionWS.y / max(0.05, _BottomAOHeight)));
-                float hemi = saturate(N.y * 0.5 + 0.5);
-                half3 shadowColor = albedo * lerp(_ShadowTint.rgb, half3(0.76, 0.80, 0.90), hemi * 0.45);
-                half3 litColor = albedo * mainLight.color * 1.05;
-                half3 color = lerp(shadowColor, litColor, diffuseTerm);
+                // Hemisphere sky + turquoise water-slide bounce fill so objects NEVER look muddy
+                half3 skyBounce = half3(0.76, 0.90, 1.00) * saturate(N.y) * 0.16h;
+                half3 poolBounce = half3(0.24, 0.86, 0.96) * saturate(-N.y) * 0.22h;
 
-                // Soft vinyl/toy-plastic specular sheen
-                float specPower = lerp(16.0, 96.0, _Smoothness);
-                float spec = pow(saturate(dot(N, H)), specPower) * (_Smoothness * 0.42) * mainLight.shadowAttenuation;
+                // Dual-lobe toy clear-coat specular (broad vinyl sheen + crisp glossy highlight)
+                float specPow = lerp(24.0, 148.0, _Smoothness);
+                float specTight = pow(saturate(dot(N, H)), specPow) * (0.42 + _Smoothness * 0.55) * shadowMask;
+                float specBroad = pow(saturate(dot(N, H)), 14.0) * 0.14 * shadowMask;
 
-                // Warm sunlight rim highlight on edges for crisp 3D silhouette separation
+                // Warm sunlight rim
                 float fresnel = pow(1.0 - saturate(dot(N, V)), _RimPower);
-                float topRimMask = saturate(N.y * 0.55 + 0.45);
-                half3 rim = _RimColor.rgb * fresnel * _RimIntensity * topRimMask;
+                half3 rim = _RimColor.rgb * fresnel * _RimIntensity;
 
-                half3 finalRGB = (color + rim + spec) * groundAO;
+                // Soft ground contact AO
+                float aoMask = saturate(IN.positionWS.y / max(0.05, _BottomAOHeight));
+                float ao = lerp(1.0 - _BottomAO, 1.0, smoothstep(0.0, 1.0, aoMask));
+
+                half3 finalRGB = (diffuse + albedo * (skyBounce + poolBounce)) * ao + (specTight + specBroad) * mainLight.color + rim;
                 finalRGB = MixFog(finalRGB, IN.fogFactor);
                 return half4(finalRGB, 1.0);
             }
@@ -138,17 +143,8 @@ Shader "ProjectJelly/ToyPlastic"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
 
-            struct Attributes
-            {
-                float4 positionOS : POSITION;
-                float3 normalOS : NORMAL;
-            };
-
-            struct Varyings
-            {
-                float4 positionCS : SV_POSITION;
-            };
-
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; };
+            struct Varyings { float4 positionCS : SV_POSITION; };
             float3 _LightDirection;
 
             Varyings ShadowPassVertex(Attributes IN)

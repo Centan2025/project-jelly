@@ -111,11 +111,11 @@ namespace Jelly
                 case EndlessObstacleType.VerticalCrusherGate:
                 {
                     float wave = (Mathf.Sin(t * 1.2f) + 1f) * 0.5f;
-                    CurrentCrusherBottomY = Mathf.Lerp(0.62f, 1.90f, wave);
+                    CurrentCrusherBottomY = Mathf.Lerp(0.62f, 1.72f, wave);
                     if (movingPartA != null)
                     {
-                        float blockHeight = 1.6f;
-                        movingPartA.localPosition = new Vector3(0f, CurrentCrusherBottomY + blockHeight * 0.5f, 0f);
+                        // Actual Blender Piston_CrusherBar height is 0.42m (half-height 0.21m), keeping visual & hitbox 1:1!
+                        movingPartA.localPosition = new Vector3(0f, CurrentCrusherBottomY + 0.21f, 0f);
                     }
                     break;
                 }
@@ -125,9 +125,9 @@ namespace Jelly
                     float angleDeg = Mathf.Sin(t * 1.3f) * 42f;
                     if (movingPartA != null)
                     {
-                        movingPartA.localRotation = Quaternion.Euler(0f, 0f, angleDeg);
+                        movingPartA.localRotation = Quaternion.Euler(0f, 0f, angleDeg - 26f);
                     }
-                    CurrentHazardCenterX = -Mathf.Sin(angleDeg * Mathf.Deg2Rad) * 3.0f;
+                    CurrentHazardCenterX = -Mathf.Sin(angleDeg * Mathf.Deg2Rad) * 2.25f;
                     break;
                 }
 
@@ -153,8 +153,21 @@ namespace Jelly
 
                 case EndlessObstacleType.SlidingHoleWall:
                 {
-                    CurrentOpeningCenterX = Mathf.Sin(t * 1.15f) * 1.65f;
-                    if (movingPartA != null)
+                    CurrentOpeningCenterX = Mathf.Sin(t * 1.15f) * 1.45f;
+                    float halfGap = 0.82f;
+                    if (movingPartA != null && movingPartB != null)
+                    {
+                        float leftInner = CurrentOpeningCenterX - halfGap;
+                        float leftW = Mathf.Max(0.25f, leftInner - (-2.80f));
+                        movingPartA.localScale = new Vector3(leftW, 2.04f, 0.36f);
+                        movingPartA.localPosition = new Vector3(-2.80f + leftW * 0.5f, 1.02f, 0f);
+
+                        float rightInner = CurrentOpeningCenterX + halfGap;
+                        float rightW = Mathf.Max(0.25f, 2.80f - rightInner);
+                        movingPartB.localScale = new Vector3(rightW, 2.04f, 0.36f);
+                        movingPartB.localPosition = new Vector3(rightInner + rightW * 0.5f, 1.02f, 0f);
+                    }
+                    else if (movingPartA != null)
                     {
                         movingPartA.localPosition = new Vector3(CurrentOpeningCenterX, 0.72f, 0f);
                     }

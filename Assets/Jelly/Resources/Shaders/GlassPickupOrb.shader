@@ -79,17 +79,17 @@ Shader "ProjectJelly/GlassPickupOrb"
                 float NdotL = saturate(dot(N, L) * 0.5 + 0.5);
                 float fresnel = pow(1.0 - NdotV, _RimPower);
 
-                // Jewel glass marble look: rich deep center, bright internal bottom caustic glow, dark edge ring + crisp window glint
-                half3 deepCore = _BaseColor.rgb * lerp(0.38, 0.92, NdotL);
-                float bottomCaustic = pow(saturate(-N.y * 0.75 + 0.35), 2.2) * 0.65;
-                half3 innerGlow = lerp(_BaseColor.rgb, _RimColor.rgb, 0.55) * bottomCaustic;
+                // Rich jewel marble look: deep saturated center, bright refracted rim, crisp window glint (no milky washout)
+                half3 deepCore = _BaseColor.rgb * lerp(0.42, 1.05, NdotL);
+                float bottomCaustic = pow(saturate(-N.y * 0.72 + 0.32), 2.2) * 0.55;
+                half3 innerGlow = lerp(_BaseColor.rgb * 1.45, _RimColor.rgb, 0.35) * bottomCaustic;
 
-                float specMain = pow(saturate(dot(N, H)), _SpecPower) * 2.1;
-                float specWindow = smoothstep(0.92, 0.985, dot(N, normalize(float3(-0.35, 0.85, -0.35) + V))) * 0.85;
+                float specMain = pow(saturate(dot(N, H)), _SpecPower) * 1.95;
+                float specWindow = smoothstep(0.935, 0.985, dot(N, normalize(float3(-0.35, 0.85, -0.35) + V))) * 0.72;
 
-                half3 col = deepCore + innerGlow + _RimColor.rgb * (fresnel * 0.68) + (specMain + specWindow);
+                half3 col = deepCore + innerGlow + _RimColor.rgb * (fresnel * 0.48) + (specMain + specWindow);
                 col = MixFog(col, IN.fogFactor);
-                half alpha = saturate(0.84 + fresnel * 0.16);
+                half alpha = saturate(0.86 + fresnel * 0.14);
                 return half4(col, alpha);
             }
             ENDHLSL

@@ -409,5 +409,61 @@ namespace Jelly.Tests.EditMode
             Assert.AreEqual(1.0f, lvl1.SpeedMultiplier, 0.01f);
             Assert.Greater(lvl15.SpeedMultiplier, lvl1.SpeedMultiplier);
         }
+        [Test]
+        public void DailySplashGenerator_DeterministicByDateSeed_SpawnsTwoFinaleChunks()
+        {
+            var runA = JellyProgressiveMapGenerator.GenerateDailySplashLevel(20261202);
+            var runB = JellyProgressiveMapGenerator.GenerateDailySplashLevel(20261202);
+            var nextDay = JellyProgressiveMapGenerator.GenerateDailySplashLevel(20261203);
+
+            Assert.IsTrue(runA.IsDailySplash);
+            Assert.AreEqual(runA.BiomeIndex, runB.BiomeIndex);
+            Assert.AreEqual(runA.Chunks.Count, runB.Chunks.Count);
+            Assert.AreNotEqual(runA.DailySeed, nextDay.DailySeed);
+
+            int finaleChunks = 0;
+            for (int i = 0; i < runA.Chunks.Count; i++)
+            {
+                if (runA.Chunks[i].ModuleType == TrackSegmentModuleType.LevelFinaleMultiplier)
+                    finaleChunks++;
+            }
+            Assert.AreEqual(2, finaleChunks, "Both x2/x3 and x5/x10 + ASMR Slicer finale chunks must spawn.");
+        }
+
+        [Test]
+        public void DailyMetaAndGhostSystem_StartsCleanAndInterpolatesGhostAccurately()
+        {
+            PlayerPrefs.DeleteKey("PJ2_Ghost_UNITTEST_TRACK");
+            var meta = new JellyDailyAndMetaSystem();
+            meta.BeginGhostSession("UNITTEST_TRACK");
+            Assert.IsFalse(meta.HasActiveGhost);
+
+            meta.RecordLiveStep(0f, 0f, 0f, 90f);
+            meta.RecordLiveStep(10f, 1.0f, 0.8f, 95f);
+            meta.RecordLiveStep(20f, -1.0f, -0.6f, 110f);
+            meta.RecordLiveStep(30f, 0.5f, 0.2f, 120f);
+            Assert.IsTrue(meta.CommitGhostIfNewBest(1500, 35f, 0f, 120f));
+            Assert.IsTrue(meta.HasActiveGhost);
+            Assert.AreEqual(1500, meta.ActiveGhostBestScore);
+
+            bool ok = meta.TryEvaluateGhostAtTime(1.0f, 10f, out float gz, out float gx, out float gm, out float gmass);
+            Assert.IsTrue(ok);
+            Assert.AreEqual(10f, gz, 0.05f);
+            Assert.AreEqual(1.0f, gx, 0.05f);
+            Assert.AreEqual(0.8f, gm, 0.05f);
+            Assert.AreEqual(95f, gmass, 0.5f);
+            PlayerPrefs.DeleteKey("PJ2_Ghost_UNITTEST_TRACK");
+        }
+
+        [Test]
+        public void UnifiedFeedbackBanners_UseConsistentMinus15PenaltyAndCleanGlyphs()
+        {
+            var failHole = Phase2CoreObstacleEvaluator.EvaluateSmallCenterHole(95f, 0f, false);
+            Assert.IsFalse(failHole.CanPass);
+            StringAssert.Contains("-15", failHole.FeedbackBanner);
+            StringAssert.DoesNotContain("-18", failHole.FeedbackBanner);
+            StringAssert.DoesNotContain("-22", failHole.FeedbackBanner);
+        }
     }
 }
+

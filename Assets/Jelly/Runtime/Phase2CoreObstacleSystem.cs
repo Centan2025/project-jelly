@@ -34,7 +34,7 @@ namespace Jelly
                    candidateMass <= (MaxAllowedMass + tolerance);
         }
 
-        public bool MatchesLateralAlignment(float candidateX, float alignmentMargin = 0.22f)
+        public bool MatchesLateralAlignment(float candidateX, float alignmentMargin = 0.46f)
         {
             float allowedHalfSpan = Radius + alignmentMargin;
             return Mathf.Abs(candidateX - CenterX) <= allowedHalfSpan;
@@ -296,7 +296,7 @@ namespace Jelly
                         ScoreAwarded = 20,
                         ComboIncrement = 0,
                         MatchedApertureId = "SmallCenterHole",
-                        FeedbackBanner = "⚠ TEK DELİK! Kalan parçayla devam (-%50)"
+                        FeedbackBanner = "TEK DELİK! Kalan parçayla devam (-%50)"
                     };
                 }
 
@@ -305,7 +305,7 @@ namespace Jelly
                     Outcome = Phase2ObstacleOutcome.SolidWallBounce,
                     CanPass = false,
                     ShatteredCrystal = false,
-                    FeedbackBanner = "💥 DUVARA ÇARPTIN (-18)!"
+                    FeedbackBanner = "DUVARA ÇARPTIN (-15)!"
                 };
             }
 
@@ -333,8 +333,8 @@ namespace Jelly
                 CanPass = false,
                 ShatteredCrystal = false,
                 FeedbackBanner = !aligned
-                    ? "💥 ORTAYA HİZALAN! (-18)"
-                    : "💥 İNCEL (↑) VEYA KÜÇÜL (-)! (-18)"
+                    ? "ORTAYA HİZALAN! (-15)"
+                    : "İNCEL (↑) VEYA KÜÇÜL (-)! (-15)"
             };
         }
 
@@ -354,7 +354,7 @@ namespace Jelly
                     Outcome = Phase2ObstacleOutcome.SolidWallBounce,
                     CanPass = false,
                     ShatteredCrystal = false,
-                    FeedbackBanner = "💥 PİSTON DİREĞİ! (-18)"
+                    FeedbackBanner = "PİSTON DİREĞİ! (-15)"
                 };
             }
 
@@ -386,7 +386,7 @@ namespace Jelly
                 Outcome = Phase2ObstacleOutcome.SolidWallBounce,
                 CanPass = false,
                 ShatteredCrystal = false,
-                FeedbackBanner = "💥 YAYIL (↓) VEYA BEKLE! (-18)"
+                FeedbackBanner = "YAYIL (↓) VEYA BEKLE! (-15)"
             };
         }
 
@@ -413,7 +413,7 @@ namespace Jelly
                     ScoreAwarded = 45,
                     ComboIncrement = 1,
                     MatchedApertureId = "BreakableCrystalPanel",
-                    FeedbackBanner = "💥 DEV JÖLEYLE KRİSTAL CAM DUVARI PARÇALADIN! (+45 Puan)"
+                    FeedbackBanner = "DEV JÖLEYLE KRİSTAL CAM DUVARI PARÇALADIN! (+45 Puan)"
                 };
             }
 
@@ -423,8 +423,8 @@ namespace Jelly
                 CanPass = false,
                 ShatteredCrystal = false,
                 FeedbackBanner = !alignedWithCrystal
-                    ? "💥 ÇERÇEVE DİREĞİNE ÇARPTIN (-22 Kütle)! Ortadaki kristale hizalan!"
-                    : $"💥 KRİSTAL DUVAR İÇİN HAFİFTİN (Etkin Kütle {effectiveMass:F0} < {minRequiredMassForSmash:F0})!"
+                    ? "ÇERÇEVE DİREĞİNE ÇARPTIN (-15 Kütle)! Ortadaki kristale hizalan!"
+                    : $"KRİSTAL DUVAR İÇİN HAFİFTİN (Etkin Kütle {effectiveMass:F0} < {minRequiredMassForSmash:F0})!"
             };
         }
 
@@ -444,7 +444,7 @@ namespace Jelly
                         Outcome = Phase2ObstacleOutcome.SolidWallBounce,
                         CanPass = false,
                         ShatteredCrystal = false,
-                        FeedbackBanner = "💥 PARÇALAR TÜNEL İÇİN ÇOK BÜYÜK (-22 Kütle)!"
+                        FeedbackBanner = "PARÇALAR TÜNEL İÇİN ÇOK BÜYÜK (-15 Kütle)!"
                     };
                 }
 
@@ -464,7 +464,7 @@ namespace Jelly
                         ScoreAwarded = 40,
                         ComboIncrement = 1,
                         MatchedApertureId = "TwinTunnels_Both",
-                        FeedbackBanner = "✓ İKİZ TÜNELDEN BÖLÜNEREK GEÇTİN! (+40 Puan)"
+                        FeedbackBanner = "İKİZ TÜNELDEN BÖLÜNEREK GEÇTİN! (+40 Puan)"
                     };
                 }
 
@@ -483,7 +483,7 @@ namespace Jelly
                         ScoreAwarded = 20,
                         ComboIncrement = 0,
                         MatchedApertureId = "TwinTunnels_SingleSurvivor",
-                        FeedbackBanner = "⚠ BİR PARÇA DİREĞE ÇARPTI! Tünelden geçen parçayla devam (-%50 Kütle)!"
+                        FeedbackBanner = "BİR PARÇA DİREĞE ÇARPTI! Tünelden geçen parçayla devam (-%50 Kütle)!"
                     };
                 }
 
@@ -492,7 +492,7 @@ namespace Jelly
                     Outcome = Phase2ObstacleOutcome.SolidWallBounce,
                     CanPass = false,
                     ShatteredCrystal = false,
-                    FeedbackBanner = "💥 ORTA DİREĞE ÇARPTIN (-22 Kütle)! Tünellere hizalan!"
+                    FeedbackBanner = "ORTA DİREĞE ÇARPTIN (-15 Kütle)! Tünellere hizalan!"
                 };
             }
 
@@ -508,7 +508,7 @@ namespace Jelly
                     ScoreAwarded = 30,
                     ComboIncrement = 1,
                     MatchedApertureId = centerX < 0f ? "TwinTunnel_Left" : "TwinTunnel_Right",
-                    FeedbackBanner = "✓ YAN TÜNELDEN TEK PARÇA GEÇTİN! (+30 Puan)"
+                    FeedbackBanner = "YAN TÜNELDEN TEK PARÇA GEÇTİN! (+30 Puan)"
                 };
             }
 
@@ -517,7 +517,7 @@ namespace Jelly
                 Outcome = Phase2ObstacleOutcome.SolidWallBounce,
                 CanPass = false,
                 ShatteredCrystal = false,
-                FeedbackBanner = "💥 ORTADAKİ KATI DİREĞE ÇARPTIN (-22 Kütle)! Bölün (÷2) veya yan tünele gir!"
+                FeedbackBanner = "ORTADAKİ KATI DİREĞE ÇARPTIN (-15 Kütle)! Bölün (÷2) veya yan tünele gir!"
             };
         }
 
@@ -534,7 +534,7 @@ namespace Jelly
                     Outcome = Phase2ObstacleOutcome.SolidWallBounce,
                     CanPass = false,
                     ShatteredCrystal = false,
-                    FeedbackBanner = "💥 KATI DUVARA ÇARPTIN!"
+                    FeedbackBanner = "KATI DUVARA ÇARPTIN!"
                 };
             }
 
@@ -563,7 +563,7 @@ namespace Jelly
                         ScoreAwarded = totalScore,
                         ComboIncrement = combo,
                         MatchedApertureId = $"{holeL.HoleId}+{holeR.HoleId}",
-                        FeedbackBanner = $"✓ ÇOKLU DELİKTEN İKİZ PARÇAYLA GEÇTİN! (+{totalScore} Puan)"
+                        FeedbackBanner = $"ÇOKLU DELİKTEN İKİZ PARÇAYLA GEÇTİN! (+{totalScore} Puan)"
                     };
                 }
 
@@ -581,7 +581,7 @@ namespace Jelly
                         ScoreAwarded = Mathf.Max(15, survHole.BaseScoreReward / 2),
                         ComboIncrement = 0,
                         MatchedApertureId = survHole.HoleId,
-                        FeedbackBanner = "⚠ BİR PARÇA ÇOKLU DUVARA ÇARPTI! Kalan parçayla devam (-%50 Kütle)!"
+                        FeedbackBanner = "BİR PARÇA ÇOKLU DUVARA ÇARPTI! Kalan parçayla devam (-%50 Kütle)!"
                     };
                 }
 
@@ -590,7 +590,7 @@ namespace Jelly
                     Outcome = Phase2ObstacleOutcome.SolidWallBounce,
                     CanPass = false,
                     ShatteredCrystal = false,
-                    FeedbackBanner = "💥 ÇOKLU DELİK DUVARINA ÇARPTIN (-22 Kütle)! İkiz deliklere hizalan!"
+                    FeedbackBanner = "ÇOKLU DELİK DUVARINA ÇARPTIN (-15 Kütle)! İkiz deliklere hizalan!"
                 };
             }
 
@@ -609,7 +609,7 @@ namespace Jelly
                     MatchedApertureId = hole.HoleId,
                     FeedbackBanner = hole.IsHighRiskBonus
                         ? $"★ RİSK DELİĞİNDEN SÜZÜLDÜN! SÜPER ÖDÜL (+{hole.BaseScoreReward} Puan)!"
-                        : $"✓ DOĞRU DELİĞİ SEÇTİN! (+{hole.BaseScoreReward} Puan)"
+                        : $"DOĞRU DELİĞİ SEÇTİN! (+{hole.BaseScoreReward} Puan)"
                 };
             }
 
@@ -626,7 +626,7 @@ namespace Jelly
                             Outcome = Phase2ObstacleOutcome.SolidWallBounce,
                             CanPass = false,
                             ShatteredCrystal = false,
-                            FeedbackBanner = "💥 BU DELİK BÖLÜNME (÷2) GEREKTİRİYOR (-22 Kütle)!"
+                            FeedbackBanner = "BU DELİK BÖLÜNME (÷2) GEREKTİRİYOR (-15 Kütle)!"
                         };
                     }
                     if (totalMass > hole.MaxAllowedMass)
@@ -636,7 +636,7 @@ namespace Jelly
                             Outcome = Phase2ObstacleOutcome.SolidWallBounce,
                             CanPass = false,
                             ShatteredCrystal = false,
-                            FeedbackBanner = $"💥 BU DELİK İÇİN BÜYÜKSÜN (Kütle {totalMass:F0} > {hole.MaxAllowedMass:F0})! Diğer deliği seç veya küçül!"
+                            FeedbackBanner = $"BU DELİK İÇİN BÜYÜKSÜN (Kütle {totalMass:F0} > {hole.MaxAllowedMass:F0})! Diğer deliği seç veya küçül!"
                         };
                     }
                     if (totalMass < hole.MinAllowedMass)
@@ -646,7 +646,7 @@ namespace Jelly
                             Outcome = Phase2ObstacleOutcome.SolidWallBounce,
                             CanPass = false,
                             ShatteredCrystal = false,
-                            FeedbackBanner = $"💥 BU DELİK İÇİN KÜÇÜKSÜN (Kütle {totalMass:F0} < {hole.MinAllowedMass:F0})! Küçük deliğe yönel!"
+                            FeedbackBanner = $"BU DELİK İÇİN KÜÇÜKSÜN (Kütle {totalMass:F0} < {hole.MinAllowedMass:F0})! Küçük deliğe yönel!"
                         };
                     }
                 }
@@ -657,7 +657,7 @@ namespace Jelly
                 Outcome = Phase2ObstacleOutcome.SolidWallBounce,
                 CanPass = false,
                 ShatteredCrystal = false,
-                FeedbackBanner = "💥 ÇOKLU DELİK DUVARINA ÇARPTIN (-22 Kütle)! Uygun deliğe hizalan!"
+                FeedbackBanner = "ÇOKLU DELİK DUVARINA ÇARPTIN (-15 Kütle)! Uygun deliğe hizalan!"
             };
         }
 
@@ -714,7 +714,7 @@ namespace Jelly
                         ScoreAwarded = 25,
                         ComboIncrement = 0,
                         MatchedApertureId = "FlexibleSqueezeCorridor",
-                        FeedbackBanner = "⚠ ESNEK GEÇİT TEK KORİDORLU! Koridora giren parçayla devam (-%50 Kütle)!"
+                        FeedbackBanner = "ESNEK GEÇİT TEK KORİDORLU! Koridora giren parçayla devam (-%50 Kütle)!"
                     };
                 }
 
@@ -723,7 +723,7 @@ namespace Jelly
                     Outcome = Phase2ObstacleOutcome.SolidWallBounce,
                     CanPass = false,
                     ShatteredCrystal = false,
-                    FeedbackBanner = "💥 ESNEK GEÇİT DUVARINA ÇARPTIN (-22 Kütle)! Birleş ve ortadaki koridora gir!"
+                    FeedbackBanner = "ESNEK GEÇİT DUVARINA ÇARPTIN (-15 Kütle)! Birleş ve ortadaki koridora gir!"
                 };
             }
 
@@ -739,7 +739,7 @@ namespace Jelly
                     ScoreAwarded = 45,
                     ComboIncrement = 1,
                     MatchedApertureId = "FlexibleSqueezeCorridor",
-                    FeedbackBanner = "✓ ESNEK GEÇİTTEN UZAYARAK SÜZÜLDÜN! (+45 Puan)"
+                    FeedbackBanner = "ESNEK GEÇİTTEN UZAYARAK SÜZÜLDÜN! (+45 Puan)"
                 };
             }
 
@@ -749,8 +749,8 @@ namespace Jelly
                 CanPass = false,
                 ShatteredCrystal = false,
                 FeedbackBanner = !aligned
-                    ? "💥 ESNEK GEÇİT DUVARINA ÇARPTIN (-22 Kütle)! Ortadaki dar koridora hizalan!"
-                    : $"💥 ESNEK KORİDOR İÇİN FAZLA İRİSİN (Kütle {totalMass:F0} > {maxSqueezeMass:F0})!"
+                    ? "ESNEK GEÇİT DUVARINA ÇARPTIN (-15 Kütle)! Ortadaki dar koridora hizalan!"
+                    : $"ESNEK KORİDOR İÇİN FAZLA İRİSİN (Kütle {totalMass:F0} > {maxSqueezeMass:F0})!"
             };
         }
 
@@ -779,7 +779,7 @@ namespace Jelly
                     ScoreAwarded = 50,
                     ComboIncrement = 1,
                     MatchedApertureId = "MassScalePlate",
-                    FeedbackBanner = $"⚖ KÜTLE TERAZİSİ AÇILDI ({totalMass:F0} ≥ {minRequiredScaleMass:F0})! (+50 Puan)"
+                    FeedbackBanner = $"KÜTLE TERAZİSİ AÇILDI ({totalMass:F0} ≥ {minRequiredScaleMass:F0})! (+50 Puan)"
                 };
             }
 
@@ -789,8 +789,8 @@ namespace Jelly
                 CanPass = false,
                 ShatteredCrystal = false,
                 FeedbackBanner = !onScalePad
-                    ? "💥 TERAZİ DİREĞİNE ÇARPTIN (-22 Kütle)! Ortadaki baskı plakasına bas!"
-                    : $"⚖ KÜTLE TERAZİSİ AÇILMADI (Kütle {totalMass:F0} < {minRequiredScaleMass:F0})! Büyü (+) topla!"
+                    ? "TERAZİ DİREĞİNE ÇARPTIN (-15 Kütle)! Ortadaki baskı plakasına bas!"
+                    : $"KÜTLE TERAZİSİ AÇILMADI (Kütle {totalMass:F0} < {minRequiredScaleMass:F0})! Büyü (+) topla!"
             };
         }
 
@@ -826,7 +826,7 @@ namespace Jelly
                         ScoreAwarded = 25,
                         ComboIncrement = 0,
                         MatchedApertureId = "SlidingHoleAperture",
-                        FeedbackBanner = "⚠ HAREKETLİ DELİKTEN TEK PARÇA GEÇTİ (-%50 Kütle)!"
+                        FeedbackBanner = "HAREKETLİ DELİKTEN TEK PARÇA GEÇTİ (-%50 Kütle)!"
                     };
                 }
 
@@ -835,7 +835,7 @@ namespace Jelly
                     Outcome = Phase2ObstacleOutcome.SolidWallBounce,
                     CanPass = false,
                     ShatteredCrystal = false,
-                    FeedbackBanner = "💥 HAREKETLİ DELİK DUVARINA ÇARPTIN (-22 Kütle)! Kayan deliği yakala!"
+                    FeedbackBanner = "HAREKETLİ DELİK DUVARINA ÇARPTIN (-15 Kütle)! Kayan deliği yakala!"
                 };
             }
 
@@ -851,7 +851,7 @@ namespace Jelly
                     ScoreAwarded = 50,
                     ComboIncrement = 1,
                     MatchedApertureId = "SlidingHoleAperture",
-                    FeedbackBanner = "✓ HAREKETLİ DELİĞİ TAM ZAMANINDA YAKALADIN! (+50 Puan)"
+                    FeedbackBanner = "HAREKETLİ DELİĞİ TAM ZAMANINDA YAKALADIN! (+50 Puan)"
                 };
             }
 
@@ -861,8 +861,8 @@ namespace Jelly
                 CanPass = false,
                 ShatteredCrystal = false,
                 FeedbackBanner = !aligned
-                    ? "💥 HAREKETLİ DUVARA ÇARPTIN (-22 Kütle)! Kayan deliğin zamanlamasını tuttur!"
-                    : $"💥 HAREKETLİ DELİK İÇİN BÜYÜKSÜN (Kütle {totalMass:F0} > {maxHoleMass:F0})!"
+                    ? "HAREKETLİ DUVARA ÇARPTIN (-15 Kütle)! Kayan deliğin zamanlamasını tuttur!"
+                    : $"HAREKETLİ DELİK İÇİN BÜYÜKSÜN (Kütle {totalMass:F0} > {maxHoleMass:F0})!"
             };
         }
 
@@ -889,7 +889,7 @@ namespace Jelly
                     ScoreAwarded = 60,
                     ComboIncrement = 2,
                     MatchedApertureId = "MicroShatterGrid",
-                    FeedbackBanner = "✨ PARÇALANMA KAPISI! Çoklu Mikro-Jöle Sürü Halinde Süzüldü! (+60 Puan)"
+                    FeedbackBanner = "PARÇALANMA KAPISI! Çoklu Mikro-Jöle Sürü Halinde Süzüldü! (+60 Puan)"
                 };
             }
 
@@ -899,8 +899,8 @@ namespace Jelly
                 CanPass = false,
                 ShatteredCrystal = false,
                 FeedbackBanner = !inGrid
-                    ? "💥 PARÇALANMA KAPISI ÇERÇEVESİNE ÇARPTIN (-22 Kütle)!"
-                    : $"💥 PARÇALANMA İÇİN KÜTLE YETERSİZ ({totalMass:F0} < {minRequiredMass:F0})!"
+                    ? "PARÇALANMA KAPISI ÇERÇEVESİNE ÇARPTIN (-15 Kütle)!"
+                    : $"PARÇALANMA İÇİN KÜTLE YETERSİZ ({totalMass:F0} < {minRequiredMass:F0})!"
             };
         }
     }

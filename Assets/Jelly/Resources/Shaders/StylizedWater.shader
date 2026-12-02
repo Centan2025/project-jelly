@@ -2,13 +2,13 @@ Shader "ProjectJelly/StylizedWater"
 {
     Properties
     {
-        _ShallowColor ("Shallow Turquoise", Color) = (0.04, 0.56, 0.72, 1.0)
-        _DeepColor ("Deep Ocean Teal", Color) = (0.02, 0.30, 0.48, 1.0)
-        _FoamColor ("Sunlit Caustic Highlight", Color) = (0.48, 0.88, 0.96, 1.0)
-        _HorizonColor ("Horizon Blend Color", Color) = (0.64, 0.88, 0.98, 1.0)
-        _WaveScale ("Wave Scale", Float) = 0.16
-        _WaveSpeed ("Wave Speed", Float) = 0.75
-        _CausticStrength ("Caustic Strength", Range(0.0, 1.0)) = 0.48
+        _ShallowColor ("Shallow Petrol Turquoise", Color) = (0.04, 0.48, 0.62, 1.0)
+        _DeepColor ("Deep Ocean Teal", Color) = (0.01, 0.24, 0.38, 1.0)
+        _FoamColor ("Sunlit Caustic Highlight", Color) = (0.38, 0.84, 0.94, 1.0)
+        _HorizonColor ("Horizon Blend Color", Color) = (0.62, 0.88, 0.98, 1.0)
+        _WaveScale ("Wave Scale", Float) = 0.19
+        _WaveSpeed ("Wave Speed", Float) = 0.72
+        _CausticStrength ("Caustic Strength", Range(0.0, 1.0)) = 0.52
     }
 
     SubShader

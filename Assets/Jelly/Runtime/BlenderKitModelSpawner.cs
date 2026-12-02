@@ -12,6 +12,7 @@ namespace Jelly
     public static class BlenderKitModelSpawner
     {
         private static GameObject _cachedKitRoot;
+        private static GameObject _cachedEnvKitRoot;
         private static Texture2D _hazardStripeTexture;
         private static Texture2D _softRadialDiscTexture;
         private static Texture2D _jellyGlossGradientTexture;
@@ -21,8 +22,79 @@ namespace Jelly
         public static void ClearCaches()
         {
             _cachedKitRoot = null;
+            _cachedEnvKitRoot = null;
             _uprightJellyDomeBaseMesh = null;
             MaterialCache.Clear();
+        }
+
+        public static GameObject InstantiateEnvKitGroup(string groupName, Transform parent)
+        {
+            if (_cachedEnvKitRoot == null)
+            {
+                _cachedEnvKitRoot = Resources.Load<GameObject>("Models/WaterparkPro_EnvKit");
+#if UNITY_EDITOR
+                if (_cachedEnvKitRoot == null)
+                    _cachedEnvKitRoot = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Jelly/Resources/Models/WaterparkPro_EnvKit.fbx");
+#endif
+            }
+            if (_cachedEnvKitRoot == null) return null;
+
+            Transform template = _cachedEnvKitRoot.transform.Find(groupName);
+            if (template == null) return null;
+
+            GameObject inst = Object.Instantiate(template.gameObject, parent, false);
+            inst.name = groupName;
+            inst.transform.localPosition = Vector3.zero;
+            inst.transform.localRotation = Quaternion.identity;
+            inst.transform.localScale = Vector3.one;
+
+            Shader toySh = Resources.Load<Shader>("Shaders/ToyPlastic") ?? Shader.Find("ProjectJelly/ToyPlastic");
+            Shader cloudSh = Resources.Load<Shader>("Shaders/PastelCloud") ?? Shader.Find("ProjectJelly/PastelCloud");
+            var renderers = inst.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                var r = renderers[i];
+                if (r == null) continue;
+                var mats = r.sharedMaterials;
+                bool changed = false;
+                for (int m = 0; m < mats.Length; m++)
+                {
+                    if (mats[m] == null || toySh == null) continue;
+                    bool isCloud = mats[m].name.IndexOf("Cloud", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                   groupName.IndexOf("Cloud", System.StringComparison.OrdinalIgnoreCase) >= 0;
+                    string key = (isCloud ? "EnvKitCloud_" : "EnvKitToy_") + mats[m].name;
+                    if (!MaterialCache.TryGetValue(key, out Material cached) || cached == null)
+                    {
+                        if (isCloud && cloudSh != null)
+                        {
+                            cached = new Material(cloudSh) { name = key };
+                            cached.SetColor("_TopColor", Color.white);
+                            cached.SetColor("_BottomColor", new Color(0.84f, 0.92f, 1.00f, 1f));
+                        }
+                        else
+                        {
+                            Color col = mats[m].HasProperty("_BaseColor")
+                                ? mats[m].GetColor("_BaseColor")
+                                : (mats[m].HasProperty("_Color") ? mats[m].color : Color.white);
+                            cached = new Material(toySh) { name = key };
+                            if (cached.HasProperty("_BaseColor")) cached.SetColor("_BaseColor", col);
+                            if (cached.HasProperty("_Smoothness")) cached.SetFloat("_Smoothness", 0.44f);
+                            if (cached.HasProperty("_RimIntensity")) cached.SetFloat("_RimIntensity", 0.38f);
+                            if (cached.HasProperty("_BottomAO")) cached.SetFloat("_BottomAO", 0.22f);
+                        }
+                        MaterialCache[key] = cached;
+                    }
+                    mats[m] = cached;
+                    if (isCloud)
+                    {
+                        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                        r.receiveShadows = false;
+                    }
+                    changed = true;
+                }
+                if (changed) r.sharedMaterials = mats;
+            }
+            return inst;
         }
 
         public static GameObject GetKitRoot()
@@ -301,10 +373,8 @@ namespace Jelly
             instance.transform.localPosition = Vector3.zero;
             // In Blender, models face -Y (towards the Blender camera), which FBX (-90 deg X) maps to +Z (away from Unity camera).
             // Rotating 180 deg around World Y makes the front face (-Y in Blender) face -Z (directly towards the Unity camera)!
-            if (!groupName.Contains("MultiHole"))
-            {
-                instance.transform.Rotate(0f, 180f, 0f, Space.World);
-            }
+            // Rotate ALL gate groups 180 deg around Y so Left/Right visual holes match Left/Right pickups & hitbox coordinates!
+            instance.transform.Rotate(0f, 180f, 0f, Space.World);
 
             StripFloorLabelsAndSetupRenderers(instance);
 
@@ -403,10 +473,34 @@ namespace Jelly
             if (gateRoot == null || obs == null)
                 return false;
 
-            // Concept A Signature Object: Sleek Double-Ring Waterpark Rainbow Arch for SmallCenterHole (never blocks track sightline!)
+            // Concept A Signature Object: Sleek Double-Ring Waterpark Arch + 0.90m Frosted Glass Squeeze Slot
             if (obs.obstacleType == EndlessObstacleType.SmallCenterHole)
             {
                 BuildWaterparkDoubleRingArch(gateRoot);
+                AddGateContactShadow(gateRoot);
+                return true;
+            }
+
+            // Real Animated Ground-Level Sliding Aperture Gate (opening flush at Y = 0.00m!)
+            if (obs.obstacleType == EndlessObstacleType.SlidingHoleWall)
+            {
+                BuildAnimatedSlidingDoorGate(gateRoot, obs);
+                AddGateContactShadow(gateRoot);
+                return true;
+            }
+
+            // Ground-Flush Multi-Hole Decision Wall (every single tunnel opening starts strictly at Y = 0.00m on the slide!)
+            if (obs.obstacleType == EndlessObstacleType.MultiHoleDecisionWall)
+            {
+                if (obs.multiHoleConfig == null)
+                {
+                    int vIdx = Mathf.Abs(Mathf.RoundToInt(obs.trackZ / 12f)) % 3;
+                    MultiHoleVariantType vType = vIdx == 0
+                        ? MultiHoleVariantType.SizeChoice
+                        : (vIdx == 1 ? MultiHoleVariantType.SplitChoice : MultiHoleVariantType.RiskRewardChoice);
+                    obs.multiHoleConfig = MultiHoleWallConfig.CreatePreset(vType);
+                }
+                BuildGroundFlushMultiHoleGate(gateRoot, obs.multiHoleConfig);
                 AddGateContactShadow(gateRoot);
                 return true;
             }
@@ -476,49 +570,229 @@ namespace Jelly
         private static Mesh _cachedOuterArchMesh;
         private static Mesh _cachedInnerArchMesh;
 
+
+
+        private static void BuildGroundFlushMultiHoleGate(Transform gateRoot, MultiHoleWallConfig cfg)
+        {
+            Shader toySh = Resources.Load<Shader>("Shaders/ToyPlastic") ?? Shader.Find("ProjectJelly/ToyPlastic") ?? Shader.Find("Universal Render Pipeline/Lit");
+            Material wallMat = toySh != null ? new Material(toySh) { name = "MultiHolePearlWallMat" } : null;
+            if (wallMat != null && wallMat.HasProperty("_BaseColor")) wallMat.SetColor("_BaseColor", new Color(0.95f, 0.97f, 1.00f, 1f));
+            Material pillarMat = toySh != null ? new Material(toySh) { name = "MultiHoleCobaltPillarMat" } : null;
+            if (pillarMat != null && pillarMat.HasProperty("_BaseColor")) pillarMat.SetColor("_BaseColor", new Color(0.18f, 0.34f, 0.72f, 1f));
+
+            const float wallHalfW = 2.75f;
+            const float wallH = 2.30f;
+            const float wallD = 0.44f;
+
+            // Sort apertures left-to-right by CenterX so solid wall pillars fill every gap cleanly from Y = 0.00m!
+            var holes = new List<MultiHoleApertureSpec>(cfg != null && cfg.Apertures != null ? cfg.Apertures : System.Array.Empty<MultiHoleApertureSpec>());
+            holes.Sort((a, b) => a.CenterX.CompareTo(b.CenterX));
+
+            // Left & right cobalt end pillars
+            CreateSimpleGateBlock(gateRoot, "OuterPillarL", new Vector3(-wallHalfW - 0.16f, wallH * 0.5f, 0f), new Vector3(0.36f, wallH + 0.12f, wallD + 0.10f), pillarMat);
+            CreateSimpleGateBlock(gateRoot, "OuterPillarR", new Vector3(+wallHalfW + 0.16f, wallH * 0.5f, 0f), new Vector3(0.36f, wallH + 0.12f, wallD + 0.10f), pillarMat);
+
+            float cursorX = -wallHalfW;
+            for (int i = 0; i < holes.Count; i++)
+            {
+                var h = holes[i];
+                float openW = Mathf.Clamp(h.Diameter * 1.08f, 0.86f, 1.48f);
+                float openH = Mathf.Clamp(h.Diameter * 1.12f, 0.92f, 1.56f);
+                float leftEdge = Mathf.Max(cursorX, h.CenterX - openW * 0.5f);
+                float rightEdge = Mathf.Min(wallHalfW, h.CenterX + openW * 0.5f);
+
+                // Solid pillar from cursorX to leftEdge (Y = 0 .. wallH)
+                float segW = leftEdge - cursorX;
+                if (segW > 0.04f)
+                {
+                    CreateSimpleGateBlock(gateRoot, $"WallPillar_{i}", new Vector3(cursorX + segW * 0.5f, wallH * 0.5f, 0f), new Vector3(segW, wallH, wallD), wallMat);
+                }
+
+                // Top lintel directly above the ground-flush tunnel opening (Y = openH .. wallH)
+                float lintelH = Mathf.Max(0.28f, wallH - openH);
+                CreateSimpleGateBlock(gateRoot, $"Lintel_{i}", new Vector3((leftEdge + rightEdge) * 0.5f, openH + lintelH * 0.5f, 0f), new Vector3(rightEdge - leftEdge + 0.04f, lintelH, wallD), wallMat);
+
+                // Glowing colored frame collar around Left, Right & Top of opening — bottom is 100% OPEN at Y = 0.00m!
+                Material rimMat = toySh != null ? new Material(toySh) { name = $"HoleRimMat_{i}" } : null;
+                if (rimMat != null)
+                {
+                    Color rc = h.IsHighRiskBonus ? new Color(1.00f, 0.80f, 0.14f, 1f) : (h.RequiresSplitState ? new Color(0.68f, 0.30f, 0.98f, 1f) : new Color(0.16f, 0.88f, 1.00f, 1f));
+                    if (rimMat.HasProperty("_BaseColor")) rimMat.SetColor("_BaseColor", rc);
+                    if (rimMat.HasProperty("_Smoothness")) rimMat.SetFloat("_Smoothness", 0.72f);
+                }
+                CreateSimpleGateBlock(gateRoot, $"RimL_{i}", new Vector3(leftEdge + 0.05f, openH * 0.5f, 0f), new Vector3(0.11f, openH, wallD + 0.08f), rimMat);
+                CreateSimpleGateBlock(gateRoot, $"RimR_{i}", new Vector3(rightEdge - 0.05f, openH * 0.5f, 0f), new Vector3(0.11f, openH, wallD + 0.08f), rimMat);
+                CreateSimpleGateBlock(gateRoot, $"RimTop_{i}", new Vector3((leftEdge + rightEdge) * 0.5f, openH + 0.05f, 0f), new Vector3(rightEdge - leftEdge + 0.08f, 0.12f, wallD + 0.10f), rimMat);
+
+                cursorX = rightEdge;
+            }
+
+            // Rightmost solid pillar from last hole to +wallHalfW
+            float tailW = wallHalfW - cursorX;
+            if (tailW > 0.04f)
+            {
+                CreateSimpleGateBlock(gateRoot, "WallPillar_End", new Vector3(cursorX + tailW * 0.5f, wallH * 0.5f, 0f), new Vector3(tailW, wallH, wallD), wallMat);
+            }
+        }
+
+        private static void CreateSimpleGateBlock(Transform parent, string name, Vector3 localPos, Vector3 localScale, Material mat)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            var col = go.GetComponent<Collider>();
+            if (col != null)
+            {
+                if (Application.isPlaying) Object.Destroy(col);
+                else Object.DestroyImmediate(col);
+            }
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localScale = localScale;
+            if (mat != null) go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+        }
+
+        private static void BuildAnimatedSlidingDoorGate(Transform gateRoot, EndlessGateObstacle obs)
+        {
+            Shader toySh = Resources.Load<Shader>("Shaders/ToyPlastic") ?? Shader.Find("ProjectJelly/ToyPlastic") ?? Shader.Find("Universal Render Pipeline/Lit");
+            Material wallMat = toySh != null ? new Material(toySh) { name = "SlidingDoorPearlMat" } : null;
+            if (wallMat != null && wallMat.HasProperty("_BaseColor")) wallMat.SetColor("_BaseColor", new Color(0.95f, 0.97f, 1.00f, 1f));
+            Material accentMat = toySh != null ? new Material(toySh) { name = "SlidingDoorCobaltMat" } : null;
+            if (accentMat != null && accentMat.HasProperty("_BaseColor")) accentMat.SetColor("_BaseColor", new Color(0.18f, 0.34f, 0.72f, 1f));
+            Material railMat = toySh != null ? new Material(toySh) { name = "SlidingDoorGoldMat" } : null;
+            if (railMat != null && railMat.HasProperty("_BaseColor")) railMat.SetColor("_BaseColor", new Color(1.00f, 0.80f, 0.16f, 1f));
+
+            // Top overhead track beam & outer posts
+            var topBeam = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            topBeam.name = "SlideTrackTopBeam";
+            if (topBeam.GetComponent<Collider>() != null) { if (Application.isPlaying) Object.Destroy(topBeam.GetComponent<Collider>()); else Object.DestroyImmediate(topBeam.GetComponent<Collider>()); }
+            topBeam.transform.SetParent(gateRoot, false);
+            topBeam.transform.localPosition = new Vector3(0f, 2.22f, 0f);
+            topBeam.transform.localScale = new Vector3(5.6f, 0.34f, 0.42f);
+            if (accentMat != null) topBeam.GetComponent<MeshRenderer>().sharedMaterial = accentMat;
+
+            // Left & Right sliding wall leaves (ground-level y=0..2.05m) controlled live by EndlessGateObstacle.Update()!
+            var leftLeaf = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            leftLeaf.name = "SlidingDoorLeftLeaf";
+            if (leftLeaf.GetComponent<Collider>() != null) { if (Application.isPlaying) Object.Destroy(leftLeaf.GetComponent<Collider>()); else Object.DestroyImmediate(leftLeaf.GetComponent<Collider>()); }
+            leftLeaf.transform.SetParent(gateRoot, false);
+            leftLeaf.transform.localPosition = new Vector3(-1.8f, 1.02f, 0f);
+            leftLeaf.transform.localScale = new Vector3(2.0f, 2.04f, 0.36f);
+            if (wallMat != null) leftLeaf.GetComponent<MeshRenderer>().sharedMaterial = wallMat;
+
+            var rightLeaf = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            rightLeaf.name = "SlidingDoorRightLeaf";
+            if (rightLeaf.GetComponent<Collider>() != null) { if (Application.isPlaying) Object.Destroy(rightLeaf.GetComponent<Collider>()); else Object.DestroyImmediate(rightLeaf.GetComponent<Collider>()); }
+            rightLeaf.transform.SetParent(gateRoot, false);
+            rightLeaf.transform.localPosition = new Vector3(+1.8f, 1.02f, 0f);
+            rightLeaf.transform.localScale = new Vector3(2.0f, 2.04f, 0.36f);
+            if (wallMat != null) rightLeaf.GetComponent<MeshRenderer>().sharedMaterial = wallMat;
+
+            // Glowing gold edge indicator on each inner sliding edge
+            for (int i = 0; i < 2; i++)
+            {
+                var leaf = i == 0 ? leftLeaf.transform : rightLeaf.transform;
+                var trim = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                trim.name = "GoldEdgeTrim";
+                if (trim.GetComponent<Collider>() != null) { if (Application.isPlaying) Object.Destroy(trim.GetComponent<Collider>()); else Object.DestroyImmediate(trim.GetComponent<Collider>()); }
+                trim.transform.SetParent(leaf, false);
+                trim.transform.localPosition = new Vector3(i == 0 ? 0.50f : -0.50f, 0f, 0f);
+                trim.transform.localScale = new Vector3(0.08f, 1.01f, 1.08f);
+                if (railMat != null) trim.GetComponent<MeshRenderer>().sharedMaterial = railMat;
+            }
+
+            obs.movingPartA = leftLeaf.transform;
+            obs.movingPartB = rightLeaf.transform;
+        }
+
         private static void BuildWaterparkDoubleRingArch(Transform gateRoot)
         {
+            // High-contrast Pearl-White & Deep-Cobalt Arch + Frosted Sapphire Glass Side Baffles
+            // framing the EXACT 0.90m center vertical squeeze slot (eliminates the 2.28m invisible wall bug!)
             if (_cachedOuterArchMesh == null)
-                _cachedOuterArchMesh = CreateSmoothTorusMesh(1.52f, 0.26f, 44, 20);
+                _cachedOuterArchMesh = CreateSmoothTorusMesh(2.02f, 0.42f, 48, 22);
             if (_cachedInnerArchMesh == null)
-                _cachedInnerArchMesh = CreateSmoothTorusMesh(1.18f, 0.22f, 44, 18);
+                _cachedInnerArchMesh = CreateSmoothTorusMesh(1.42f, 0.24f, 48, 20);
 
             Shader toySh = Resources.Load<Shader>("Shaders/ToyPlastic") ?? Shader.Find("ProjectJelly/ToyPlastic") ?? Shader.Find("Universal Render Pipeline/Lit");
+            Shader glassSh = Resources.Load<Shader>("Shaders/GlassPickupOrb") ?? Shader.Find("ProjectJelly/GlassPickupOrb") ?? toySh;
 
             var archHolder = new GameObject("WaterparkDoubleRingArch").transform;
             archHolder.SetParent(gateRoot, false);
-            // Center positioned so the circular arch sits flush into the warm sand track like Concept A
-            archHolder.localPosition = new Vector3(0f, 1.12f, 0f);
+            archHolder.localPosition = new Vector3(0f, 1.34f, 0f);
             archHolder.localRotation = Quaternion.identity;
 
-            // Outer Coral-Pink Ring
-            var outerGo = new GameObject("OuterCoralArch");
+            // Outer Crisp Pearl-White Ring (maximum contrast against Coral Jelly & Turquoise Slide)
+            var outerGo = new GameObject("OuterPearlArch");
             outerGo.transform.SetParent(archHolder, false);
             outerGo.AddComponent<MeshFilter>().sharedMesh = _cachedOuterArchMesh;
             var outerMr = outerGo.AddComponent<MeshRenderer>();
             if (toySh != null)
             {
-                var mat = new Material(toySh) { name = "ArchOuterCoralMat" };
-                Color c = new Color(0.98f, 0.44f, 0.42f, 1f);
+                var mat = new Material(toySh) { name = "ArchOuterPearlMat" };
+                Color c = new Color(0.95f, 0.97f, 1.00f, 1f);
                 if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c);
-                if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.56f);
-                if (mat.HasProperty("_RimIntensity")) mat.SetFloat("_RimIntensity", 0.45f);
+                if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.68f);
+                if (mat.HasProperty("_RimIntensity")) mat.SetFloat("_RimIntensity", 0.42f);
                 outerMr.sharedMaterial = mat;
             }
 
-            // Inner Sunny-Gold Ring
-            var innerGo = new GameObject("InnerGoldArch");
+            // Inner Deep Cobalt-Indigo Ring
+            var innerGo = new GameObject("InnerCobaltArch");
             innerGo.transform.SetParent(archHolder, false);
             innerGo.AddComponent<MeshFilter>().sharedMesh = _cachedInnerArchMesh;
             var innerMr = innerGo.AddComponent<MeshRenderer>();
             if (toySh != null)
             {
-                var mat = new Material(toySh) { name = "ArchInnerGoldMat" };
-                Color c = new Color(1.00f, 0.78f, 0.16f, 1f);
+                var mat = new Material(toySh) { name = "ArchInnerCobaltMat" };
+                Color c = new Color(0.16f, 0.28f, 0.62f, 1f);
                 if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c);
-                if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.60f);
+                if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.62f);
                 if (mat.HasProperty("_RimIntensity")) mat.SetFloat("_RimIntensity", 0.48f);
                 innerMr.sharedMaterial = mat;
+            }
+
+            // Frosted Sapphire Baffle Panels on Left & Right, leaving exact 0.90m (x = -0.45 .. +0.45) Vertical Squeeze Slot!
+            Material baffleMat = glassSh != null ? new Material(glassSh) { name = "SqueezeSlotBaffleMat" } : null;
+            if (baffleMat != null)
+            {
+                if (baffleMat.HasProperty("_BaseColor")) baffleMat.SetColor("_BaseColor", new Color(0.14f, 0.42f, 0.82f, 0.76f));
+                if (baffleMat.HasProperty("_RimColor")) baffleMat.SetColor("_RimColor", new Color(0.55f, 0.94f, 1.00f, 1f));
+            }
+            Material railMat = toySh != null ? new Material(toySh) { name = "SqueezeSlotGoldRailMat" } : null;
+            if (railMat != null && railMat.HasProperty("_BaseColor"))
+                railMat.SetColor("_BaseColor", new Color(1.00f, 0.84f, 0.20f, 1f));
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var baffle = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                baffle.name = side < 0 ? "LeftFrostedBaffle" : "RightFrostedBaffle";
+                var bc = baffle.GetComponent<Collider>();
+                if (bc != null) { if (Application.isPlaying) Object.Destroy(bc); else Object.DestroyImmediate(bc); }
+                baffle.transform.SetParent(gateRoot, false);
+                baffle.transform.localPosition = new Vector3(side * 0.96f, 1.12f, 0f);
+                baffle.transform.localScale = new Vector3(0.96f, 2.05f, 0.22f);
+                if (baffleMat != null) baffle.GetComponent<MeshRenderer>().sharedMaterial = baffleMat;
+
+                // Glowing vertical squeeze guide rail at exact ±0.45m hitbox boundary
+                var rail = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                rail.name = side < 0 ? "LeftSqueezeRail" : "RightSqueezeRail";
+                var rc = rail.GetComponent<Collider>();
+                if (rc != null) { if (Application.isPlaying) Object.Destroy(rc); else Object.DestroyImmediate(rc); }
+                rail.transform.SetParent(gateRoot, false);
+                rail.transform.localPosition = new Vector3(side * 0.46f, 1.12f, 0f);
+                rail.transform.localScale = new Vector3(0.12f, 1.06f, 0.12f);
+                if (railMat != null) rail.GetComponent<MeshRenderer>().sharedMaterial = railMat;
+
+                // Top upward chevron bar hinting "Swipe UP to Stretch Tall & Thin!"
+                var chev = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                chev.name = side < 0 ? "UpChevronL" : "UpChevronR";
+                var cc = chev.GetComponent<Collider>();
+                if (cc != null) { if (Application.isPlaying) Object.Destroy(cc); else Object.DestroyImmediate(cc); }
+                chev.transform.SetParent(gateRoot, false);
+                chev.transform.localPosition = new Vector3(side * 0.16f, 2.28f, -0.14f);
+                chev.transform.localRotation = Quaternion.Euler(0f, 0f, side * -36f);
+                chev.transform.localScale = new Vector3(0.42f, 0.11f, 0.12f);
+                if (railMat != null) chev.GetComponent<MeshRenderer>().sharedMaterial = railMat;
             }
         }
 
@@ -626,6 +900,32 @@ namespace Jelly
                     break;
                 }
 
+                case EndlessObstacleType.SwingingPendulum:
+                {
+                    var pendPivot = new GameObject("PendulumSwingPivot").transform;
+                    pendPivot.SetParent(modelRoot, false);
+                    pendPivot.localPosition = new Vector3(0f, 3.13f, 0f);
+                    pendPivot.localRotation = Quaternion.identity;
+
+                    for (int i = 0; i < children.Length; i++)
+                    {
+                        Transform ch = children[i];
+                        if (ch == null) continue;
+                        if (ch.name.StartsWith("Pend_Ghost1") || ch.name.StartsWith("Pend_Ghost2"))
+                        {
+                            ch.gameObject.SetActive(false);
+                        }
+                        else if (ch.name.StartsWith("Pend_MainGold"))
+                        {
+                            ch.SetParent(pendPivot, true);
+                        }
+                    }
+                    // Compensate the -26 deg static Blender rest tilt so 0 deg is straight down
+                    pendPivot.localRotation = Quaternion.Euler(0f, 0f, -26f);
+                    obs.movingPartA = pendPivot;
+                    break;
+                }
+
                 case EndlessObstacleType.SpinnerBar:
                 {
                     var rotorGroup = new GameObject("SpinnerRotorGroup").transform;
@@ -673,6 +973,7 @@ namespace Jelly
                 if (tn.StartsWith("LBL_") ||
                     tn.StartsWith("Narrow_HoleDark") ||
                     tn.Contains("_DarkBack_") ||
+                    tn.Contains("Pedestal") ||
                     tn.EndsWith("_Highlight") ||
                     tn.Contains("_Spark"))
                 {
@@ -707,7 +1008,7 @@ namespace Jelly
                     var bodyRenderer = t.GetComponent<Renderer>();
                     if (bodyRenderer != null)
                     {
-                        // Enable shadow casting so jewel glass orbs cast crisp shadows onto the sunlit track!
+                        // Real sun shadow only (removes inconsistent double-shadow quad offset!)
                         bodyRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
                         bodyRenderer.receiveShadows = false;
                         sphereBodyRenderer = bodyRenderer;
@@ -1013,17 +1314,17 @@ namespace Jelly
                 return new Color(1.00f, 0.79f, 0.16f); // Sunny Yellow-Gold headers & collars
 
             if (s.Contains("pedestal") || s.Contains("panelseam") || s.Contains("darktrim") || s.Contains("buttressfoot"))
-                return new Color(0.86f, 0.30f, 0.40f); // Deep Coral trim
+                return new Color(0.12f, 0.22f, 0.46f); // Deep Royal Navy trim for crisp grounding
 
             if (s.Contains("narrow_buttress") || s.Contains("buttressindigo") || s.Contains("pillarcoral") ||
                 s.Contains("pillar") || s.Contains("buttress") || s.Contains("post"))
-                return new Color(0.96f, 0.38f, 0.46f); // Toy Coral-Pink side pillars
+                return new Color(0.20f, 0.34f, 0.68f); // High-contrast Cobalt-Indigo structural pillars
 
             if (s.Contains("narrow_wall") || s.Contains("narrowwall") || s.Contains("wallcoral") ||
                 s.Contains("wallindigo") || s.Contains("tunnel") || s.Contains("piston") ||
                 s.Contains("multihole") || s.Contains("squeeze") || s.Contains("sliding") ||
                 s.Contains("scale") || s.Contains("gate"))
-                return new Color(0.97f, 0.43f, 0.50f); // Unified Toy Coral-Pink main wall body
+                return new Color(0.94f, 0.96f, 1.00f); // Crisp Pearl-White gate body so Coral Jelly pops 100%!
 
             // 4. Moving mechanical hazards (Pendulum, Spinner, Spikes): High-contrast Dark Navy + Warm Orange
             if (s.Contains("pendulum") || s.Contains("spinner") || s.Contains("hammer") || s.Contains("arm"))
@@ -1031,11 +1332,11 @@ namespace Jelly
             if (s.Contains("spike") || s.Contains("hazard") || s.Contains("crusher"))
                 return new Color(1.00f, 0.62f, 0.11f); // High-Visibility Toy Warning Orange
 
-            // 5. Explicit Pickup & Breakable colors (rich jewel saturation on warm ceramic road)
+            // 5. Explicit Pickup & Breakable colors (deep jewel saturation like Concept A's emerald & ruby glass marbles!)
             if (s.Contains("grow") || s.Contains("green") || s.Contains("jump"))
-                return new Color(0.10f, 0.80f, 0.38f); // Deep Emerald Green (+)
+                return new Color(0.03f, 0.58f, 0.20f); // Rich Deep Emerald Green (+)
             if (s.Contains("shrink") || s.Contains("red") || s.Contains("magnet"))
-                return new Color(0.92f, 0.18f, 0.26f); // Deep Ruby Red (-) / Magnet
+                return new Color(0.78f, 0.08f, 0.15f); // Rich Deep Ruby Red (-) / Magnet
             if (s.Contains("merge") || s.Contains("chevron") || s.Contains("star") ||
                 s.Contains("gold") || s.Contains("yellow") || s.Contains("sand") ||
                 s.Contains("sticky") || s.Contains("honey") ||
@@ -1074,8 +1375,9 @@ namespace Jelly
                 filterMode = FilterMode.Bilinear
             };
 
-            Color32 yellow = new Color32(255, 204, 24, 255);
-            Color32 dark = new Color32(24, 22, 34, 255);
+            // High-contrast Amber-Gold & Deep Slate-Navy hazard stripes for instant 0.2s obstacle readability!
+            Color32 yellow = new Color32(255, 204, 32, 255);
+            Color32 dark = new Color32(26, 36, 62, 255);
             var pixels = new Color32[size * size];
 
             for (int y = 0; y < size; y++)
@@ -1206,16 +1508,20 @@ namespace Jelly
                 Color rimCol = Color.Lerp(tint, Color.white, 0.72f);
                 rimCol.a = 1f;
 
+                baseCol.a = 0.90f;
                 mat.SetColor("_BaseColor", baseCol);
                 mat.SetColor("_CoreColor", coreCol);
                 mat.SetColor("_RimColor", rimCol);
-                mat.SetFloat("_RimPower", 2.6f);
-                mat.SetFloat("_RimIntensity", 0.88f);
-                mat.SetFloat("_Subsurface", 0.72f);
-                mat.SetFloat("_SpecPower", 132f);
-                mat.SetFloat("_SpecIntensity", 1.65f);
+                mat.SetFloat("_RimPower", 2.5f);
+                mat.SetFloat("_RimIntensity", 1.05f);
+                mat.SetFloat("_Subsurface", 0.86f);
+                mat.SetFloat("_SpecPower", 168f);
+                mat.SetFloat("_SpecIntensity", 2.15f);
+                if (mat.HasProperty("_RefractionStrength")) mat.SetFloat("_RefractionStrength", 0.065f);
+                if (mat.HasProperty("_Translucency")) mat.SetFloat("_Translucency", 0.62f);
                 mat.SetFloat("_PowerGlow", glowBucket * 0.1f);
                 mat.SetColor("_PowerColor", new Color(1.00f, 0.88f, 0.32f, 1f));
+                mat.renderQueue = 3020;
 
                 MaterialCache[key] = mat;
                 return mat;

@@ -26,8 +26,8 @@ namespace Jelly
         public float lateralSteerSpeed = 4.2f;
         public float steerAcceleration = 7.5f;
         public float steerDeceleration = 11.5f;
-        public float maxLateralOffset = 2.45f;
-        public float roadWidth = 6.4f;
+        public float maxLateralOffset = 2.05f;
+        public float roadWidth = 5.4f;
         public float sliceLength = 12.0f;
 
         public enum JellyScreenMode
@@ -37,11 +37,33 @@ namespace Jelly
             Paused,
             Quests,
             Shop,
+            League,
             Settings
         }
 
         [Header("Live State")]
-        public JellyScreenMode CurrentScreen = JellyScreenMode.Playing;
+        public JellyScreenMode CurrentScreen = JellyScreenMode.MainMenu;
+        public bool SquishAndSnapMode = true;
+        public float FeverTimer { get; private set; }
+        public float SlingshotTimer { get; private set; }
+        public int PerfectStreak { get; private set; }
+        public bool IsFeverActive => FeverTimer > 0.01f;
+        public bool IsDailySplashRun => _currentBlueprint != null && _currentBlueprint.IsDailySplash;
+        public int LastRunDropletsEarned { get; private set; }
+        public bool LastRunBeatGhost { get; private set; }
+        public float GhostDeltaMeters { get; private set; }
+
+        public readonly JellyDailyAndMetaSystem MetaSystem = new JellyDailyAndMetaSystem();
+        public readonly JellyWeeklyLeagueSystem LeagueSystem = new JellyWeeklyLeagueSystem();
+        private JellyVFXDirector _vfx;
+        private JellyWorldScenicDecorator _scenic;
+        private float _grazeFaceTimer;
+        private float _currentCamBankDeg;
+        private GameObject _ghostJellyVisual;
+        private float _runElapsedSeconds;
+        private float _eyeBlinkTimer = 2.6f;
+        private Vector2 _touchDownPos;
+        private bool _verticalDominantGesture;
         public float CurrentDistance;
         public float CurrentLateralOffset;
         public float CurrentMass = 90f;
@@ -145,59 +167,59 @@ namespace Jelly
 
         private static readonly BiomePalette[] Biomes = new BiomePalette[]
         {
-            new BiomePalette // 0: Oyuncak Su Parkı (Concept A: Warm Golden-Sand Water Slide)
+            new BiomePalette // 0: Turkuaz Su Parkı (High Figure-Ground Contrast against Warm Coral Jelly!)
             {
                 Name = "SU PARKI",
-                SkyColor = new Color(0.42f, 0.80f, 1.00f),
-                RoadSurfaceColor = new Color(0.95f, 0.78f, 0.56f), // Warm Sunlit Golden-Sand Slide
-                CurbColor = new Color(0.94f, 0.74f, 0.50f),        // Seamless Curved Slide Lip
-                StripeColor = new Color(0.92f, 0.73f, 0.49f),
-                PropColor = new Color(0.98f, 0.44f, 0.42f),        // Coral Arch Accent
+                SkyColor = new Color(0.36f, 0.78f, 1.00f),
+                RoadSurfaceColor = new Color(0.18f, 0.78f, 0.88f), // Cool Glossy Aquamarine Water Slide
+                CurbColor = new Color(0.96f, 0.99f, 1.00f),        // Crisp White Fiberglass Slide Lip
+                StripeColor = new Color(0.14f, 0.68f, 0.82f),
+                PropColor = new Color(0.18f, 0.32f, 0.68f),
                 CloudColor = Color.white
             },
-            new BiomePalette // 1: Şeker Ülkesi (Soft Pastel Toy-Box Candy)
+            new BiomePalette // 1: Şeker Ülkesi (Cool Mint-Periwinkle Slide vs Berry/Coral Jelly)
             {
                 Name = "ŞEKER ÜLKESİ",
-                SkyColor = new Color(1.00f, 0.72f, 0.85f),
-                RoadSurfaceColor = new Color(0.96f, 0.94f, 0.92f), // Vanilla Cream Road
-                CurbColor = new Color(1.00f, 0.37f, 0.61f),        // Bubblegum Pink Curb
-                StripeColor = new Color(0.91f, 0.85f, 0.82f),
-                PropColor = new Color(0.48f, 0.38f, 1.00f),
-                CloudColor = new Color(1.00f, 0.95f, 0.98f)
+                SkyColor = new Color(0.96f, 0.74f, 0.90f),
+                RoadSurfaceColor = new Color(0.54f, 0.84f, 0.94f),
+                CurbColor = new Color(0.98f, 0.98f, 1.00f),
+                StripeColor = new Color(0.46f, 0.76f, 0.90f),
+                PropColor = new Color(0.44f, 0.32f, 0.92f),
+                CloudColor = new Color(1.00f, 0.96f, 0.99f)
             },
-            new BiomePalette // 2: Buz Kristal (Glacier Pastel + Warm Accent)
+            new BiomePalette // 2: Buz Kristal (Deep Cerulean Ice Slide)
             {
                 Name = "BUZ KRİSTAL",
-                SkyColor = new Color(0.61f, 0.89f, 1.00f),
-                RoadSurfaceColor = new Color(0.89f, 0.93f, 0.96f), // Crisp Snow-Grey Road
-                CurbColor = new Color(0.22f, 0.71f, 1.00f),
-                StripeColor = new Color(0.77f, 0.86f, 0.92f),
-                PropColor = new Color(1.00f, 0.54f, 0.30f),        // Warm Coral Crystals for contrast
-                CloudColor = new Color(0.95f, 0.99f, 1.00f)
+                SkyColor = new Color(0.56f, 0.86f, 1.00f),
+                RoadSurfaceColor = new Color(0.32f, 0.70f, 0.96f),
+                CurbColor = new Color(0.95f, 0.99f, 1.00f),
+                StripeColor = new Color(0.24f, 0.60f, 0.88f),
+                PropColor = new Color(0.16f, 0.34f, 0.76f),
+                CloudColor = new Color(0.96f, 0.99f, 1.00f)
             },
-            new BiomePalette // 3: Volkanik Jel (Sunset Coral Toy-Box)
+            new BiomePalette // 3: Volkanik Jel (Deep Obsidian-Teal Slide so Warm Jelly Glows!)
             {
                 Name = "VOLKANİK JEL",
-                SkyColor = new Color(1.00f, 0.61f, 0.45f),
-                RoadSurfaceColor = new Color(0.91f, 0.87f, 0.83f), // Warm Basalt Cream
-                CurbColor = new Color(1.00f, 0.43f, 0.18f),
-                StripeColor = new Color(0.83f, 0.76f, 0.72f),
-                PropColor = new Color(0.31f, 0.80f, 0.77f),        // Complementary Teal Props
-                CloudColor = new Color(1.00f, 0.88f, 0.80f)
+                SkyColor = new Color(0.98f, 0.56f, 0.42f),
+                RoadSurfaceColor = new Color(0.15f, 0.44f, 0.58f),
+                CurbColor = new Color(0.94f, 0.97f, 1.00f),
+                StripeColor = new Color(0.12f, 0.36f, 0.50f),
+                PropColor = new Color(0.24f, 0.82f, 0.80f),
+                CloudColor = new Color(1.00f, 0.90f, 0.84f)
             },
-            new BiomePalette // 4: Uzay Jel (Soft Twilight Toy-Box)
+            new BiomePalette // 4: Uzay Jel (Deep Cosmic Indigo Slide)
             {
                 Name = "UZAY JEL",
-                SkyColor = new Color(0.24f, 0.20f, 0.47f),
-                RoadSurfaceColor = new Color(0.85f, 0.86f, 0.94f), // Light Moonstone (high figure-ground contrast)
-                CurbColor = new Color(0.36f, 0.88f, 0.90f),
-                StripeColor = new Color(0.72f, 0.75f, 0.88f),
-                PropColor = new Color(1.00f, 0.82f, 0.40f),
-                CloudColor = new Color(0.86f, 0.84f, 1.00f)
+                SkyColor = new Color(0.16f, 0.18f, 0.42f),
+                RoadSurfaceColor = new Color(0.22f, 0.34f, 0.68f),
+                CurbColor = new Color(0.45f, 0.94f, 0.98f),
+                StripeColor = new Color(0.18f, 0.28f, 0.58f),
+                PropColor = new Color(1.00f, 0.84f, 0.32f),
+                CloudColor = new Color(0.86f, 0.88f, 1.00f)
             }
         };
 
-        private static readonly Color[] SkinPaletteColors = new Color[]
+        public static readonly Color[] SkinPaletteColors = new Color[]
         {
             new Color(1.00f, 0.35f, 0.21f, 1.00f), // 0: Mercan Turuncu (Yüksek Kontrast Varsayılan)
             new Color(0.12f, 0.78f, 1.00f, 1.00f), // 1: Mavi Jöle
@@ -207,26 +229,26 @@ namespace Jelly
             new Color(1.00f, 0.28f, 0.62f, 1.00f)  // 5: Çilek Pembe
         };
 
-        private static readonly string[] SkinNames = new string[]
+        public static readonly string[] SkinNames = new string[]
         {
             "Mercan Jöle", "Mavi Jöle", "Zümrüt Lime", "Mor Kristal", "Altın Jöle", "Çilek Pembe"
         };
 
-        private static readonly string[] TrailNames = new string[]
+        public static readonly string[] TrailNames = new string[]
         {
             "Klasik Damla", "Neon Çizgi", "Yıldız Tozu", "Buz Kristali", "Alev İzi", "Gökkuşağı"
         };
 
-        private static readonly string[] EffectNames = new string[]
+        public static readonly string[] EffectNames = new string[]
         {
             "Jöle Sıçrama", "Mor Şok Dalgası", "Kristal Patlama", "Altın Konfeti", "Plazma Halka", "Süpernova"
         };
 
         private static readonly Color[] DyeColors = new Color[]
         {
-            new Color(0.15f, 0.88f, 1.00f), // 0 = Mavi (Cyan)
-            new Color(1.00f, 0.80f, 0.16f), // 1 = Altın (Gold)
-            new Color(0.88f, 0.28f, 0.98f)  // 2 = Mor (Magenta)
+            new Color(0.08f, 0.68f, 1.00f),
+            new Color(1.00f, 0.82f, 0.12f),
+            new Color(0.86f, 0.26f, 0.96f)
         };
 
         private static readonly string[] DyeColorNames = new string[] { "MAVİ", "ALTIN", "MOR" };
@@ -235,16 +257,53 @@ namespace Jelly
         {
             if (lateralSteerSpeed > 4.5f) lateralSteerSpeed = 4.2f;
             if (baseForwardSpeed > 10f) baseForwardSpeed = 9.5f;
+            roadWidth = 5.0f;
+            maxLateralOffset = 1.85f;
             sliceLength = 12.0f;
             HighScore = PlayerPrefs.GetInt("JellyEndlessHighScore", 0);
             HighestUnlockedLevel = Mathf.Max(1, PlayerPrefs.GetInt("JellyHighestLevel", 1));
-            QuestSplitsCount = PlayerPrefs.GetInt("JellyQuestSplits", 7);
-            QuestReach150Count = PlayerPrefs.GetInt("JellyQuestMass150", 0);
-            QuestSmashWallsCount = PlayerPrefs.GetInt("JellyQuestSmash", 2);
+            QuestSplitsCount = PlayerPrefs.GetInt("PJ2_CleanQuestSplits", 0);
+            QuestReach150Count = PlayerPrefs.GetInt("PJ2_CleanQuestMass150", 0);
+            QuestSmashWallsCount = PlayerPrefs.GetInt("PJ2_CleanQuestSmash", 0);
             SelectedSkinIndex = PlayerPrefs.GetInt("JellySkinIdx", 0);
             SelectedTrailIndex = PlayerPrefs.GetInt("JellyTrailIdx", 0);
             SelectedEffectIndex = PlayerPrefs.GetInt("JellyEffectIdx", 0);
-            CurrentLevelNumber = 1;
+            SoundEnabled = PlayerPrefs.GetInt("PJ2_Sound", 1) == 1;
+            MusicEnabled = PlayerPrefs.GetInt("PJ2_Music", 1) == 1;
+            VibrationEnabled = PlayerPrefs.GetInt("PJ2_Haptic", 1) == 1;
+            ColorblindMode = PlayerPrefs.GetInt("PJ2_Colorblind", 0) == 1;
+            QualityLevelIndex = PlayerPrefs.GetInt("PJ2_Quality", 2);
+            SquishAndSnapMode = PlayerPrefs.GetInt("PJ2_SquishMode", 1) == 1;
+            MetaSystem.LoadState();
+            LeagueSystem.LoadState();
+            CurrentLevelNumber = HighestUnlockedLevel;
+        }
+
+        public void SaveUserPreferences()
+        {
+            PlayerPrefs.SetInt("PJ2_Sound", SoundEnabled ? 1 : 0);
+            PlayerPrefs.SetInt("PJ2_Music", MusicEnabled ? 1 : 0);
+            PlayerPrefs.SetInt("PJ2_Haptic", VibrationEnabled ? 1 : 0);
+            PlayerPrefs.SetInt("PJ2_Colorblind", ColorblindMode ? 1 : 0);
+            PlayerPrefs.SetInt("PJ2_Quality", QualityLevelIndex);
+            PlayerPrefs.SetInt("PJ2_SquishMode", SquishAndSnapMode ? 1 : 0);
+            PlayerPrefs.SetInt("JellySkinIdx", SelectedSkinIndex);
+            PlayerPrefs.SetInt("JellyTrailIdx", SelectedTrailIndex);
+            PlayerPrefs.SetInt("JellyEffectIdx", SelectedEffectIndex);
+            ApplyQualitySettings();
+        }
+
+        public void ApplyQualitySettings()
+        {
+            Light keyLight = RenderSettings.sun;
+            if (keyLight != null)
+            {
+                keyLight.shadows = QualityLevelIndex == 0 ? LightShadows.None : LightShadows.Soft;
+            }
+            if (_globalPostVolume != null)
+            {
+                _globalPostVolume.enabled = QualityLevelIndex > 0;
+            }
         }
 
         public float CurrentLevelTotalLength => _currentBlueprint != null ? _currentBlueprint.Chunks.Count * sliceLength : 72f;
@@ -256,16 +315,25 @@ namespace Jelly
         private void Start()
         {
             if (lateralSteerSpeed > 4.5f) lateralSteerSpeed = 4.2f;
+            roadWidth = 5.0f;
+            maxLateralOffset = 1.85f;
             sliceLength = 12.0f;
             if (mainCamera == null) mainCamera = Camera.main;
-            CurrentLevelNumber = 1;
-            StartLevel(1);
+            CurrentLevelNumber = Mathf.Max(1, HighestUnlockedLevel);
+            StartLevel(CurrentLevelNumber);
 
             DestroyLegacySceneCanvases();
 
             _audio = GetComponent<JellyAudioAndHaptics>();
             if (_audio == null) _audio = gameObject.AddComponent<JellyAudioAndHaptics>();
 
+            _vfx = GetComponent<JellyVFXDirector>();
+            if (_vfx == null) _vfx = gameObject.AddComponent<JellyVFXDirector>();
+
+            _scenic = GetComponent<JellyWorldScenicDecorator>();
+            if (_scenic == null) _scenic = gameObject.AddComponent<JellyWorldScenicDecorator>();
+
+            ApplyQualitySettings();
             EnsureModernUI();
         }
 
@@ -297,11 +365,27 @@ namespace Jelly
             StartLevel(CurrentLevelNumber);
         }
 
+        public void StartDailySplashRun()
+        {
+            MetaSystem.LoadState();
+            LeagueSystem.LoadState();
+            var bp = JellyProgressiveMapGenerator.GenerateDailySplashLevel(MetaSystem.TodaySeed);
+            StartBlueprintInternal(bp, $"DAILY_{MetaSystem.TodaySeed}");
+            CurrentScreen = JellyScreenMode.Playing;
+        }
+
         public void StartLevel(int levelNumber)
         {
             CurrentLevelNumber = Mathf.Max(1, levelNumber);
-            _currentBlueprint = JellyProgressiveMapGenerator.GenerateLevel(CurrentLevelNumber);
+            var bp = JellyProgressiveMapGenerator.GenerateLevel(CurrentLevelNumber);
+            StartBlueprintInternal(bp, $"LVL_{CurrentLevelNumber}");
+        }
+
+        private void StartBlueprintInternal(JellyLevelBlueprint bp, string ghostTrackKey)
+        {
+            _currentBlueprint = bp;
             _activeCurveScale = _currentBlueprint.CurveIntensity;
+            MetaSystem.BeginGhostSession(ghostTrackKey);
 
             ClearTrack();
             CurrentDistance = 0f;
@@ -335,15 +419,27 @@ namespace Jelly
             _shadowDiscMaterialApplied = false;
             _speedBoostTimer = 0f;
             _manualSplitCooldown = 0f;
+            FeverTimer = 0f;
+            SlingshotTimer = 0f;
+            PerfectStreak = 0;
+            LastRunDropletsEarned = 0;
+            LastRunBeatGhost = false;
+            GhostDeltaMeters = 0f;
+            _runElapsedSeconds = 0f;
+            Score = 0;
 
-            SetBanner($"{_currentBlueprint.LevelTitle} — Büyü (+), Küçül (-), Bölün (÷2)!", 4.5f);
+            SetBanner($"{_currentBlueprint.LevelTitle}", 3.5f);
 
             EnsurePlayerObjects();
+            EnsureGhostVisualObject();
             BuildEntireLevelMap(_currentBlueprint);
             BuildParallax3DBackground(GetCurrentBiome(), _currentBlueprint.TotalTrackLength);
+            if (_scenic == null) _scenic = GetComponent<JellyWorldScenicDecorator>() ?? gameObject.AddComponent<JellyWorldScenicDecorator>();
+            _scenic.PopulatePlayfulWorld(_parallaxFarRoot, _parallaxMidRoot, _currentBlueprint.TotalTrackLength, _currentBlueprint.BiomeIndex);
             SyncJellyVisualsAndPosition(0f);
             UpdateCameraImmediate();
             UpdateEnvironmentVisuals();
+            ApplyQualitySettings();
         }
 
         public void LoadNextProgressiveLevel()
@@ -654,6 +750,7 @@ namespace Jelly
 
             if (primaryPlayer != null)
             {
+                if (!primaryPlayer.gameObject.activeSelf) primaryPlayer.gameObject.SetActive(true);
                 primaryPlayer.enabled = false;
                 if (primaryPlayer.motor != null) primaryPlayer.motor.enabled = false;
                 if (primaryPlayer.inputAdapter != null) primaryPlayer.inputAdapter.enabled = false;
@@ -677,6 +774,7 @@ namespace Jelly
                 BlenderKitModelSpawner.ApplyBlenderJellyMesh(primaryPlayer.gameObject);
 
                 EnsureJellyGlossDecorations(primaryPlayer.transform);
+                JellyAccessoryAndExpressionController.AttachExpressiveDecorAndAccessory(primaryPlayer.transform, LeagueSystem.SelectedAccessoryIndex);
 
                 var rb = primaryPlayer.GetComponent<Rigidbody>();
                 if (rb != null)
@@ -709,6 +807,7 @@ namespace Jelly
                     LevelLoader.ApplyMaterialOrColor(_secondarySplitVisual, jellyMaterial, new Color(0.18f, 0.82f, 1.00f, 0.92f));
                     BlenderKitModelSpawner.ApplyBlenderJellyMesh(_secondarySplitVisual);
                     EnsureJellyGlossDecorations(_secondarySplitVisual.transform);
+                    JellyAccessoryAndExpressionController.AttachExpressiveDecorAndAccessory(_secondarySplitVisual.transform, LeagueSystem.SelectedAccessoryIndex);
                 }
             }
             else
@@ -774,41 +873,84 @@ namespace Jelly
                 }
             }
 
-            // Cute expressive eyes & curved smile placed high on the upper dome arc so they never sink below the jelly contour
+            // Expressive Eyes placed on the upper-front crown facing FORWARD (+Z, down the slide!)
             var faceRig = new GameObject("CuteFaceRig").transform;
             faceRig.SetParent(jellyRoot, false);
-            faceRig.localPosition = Vector3.zero;
-            faceRig.localRotation = Quaternion.identity;
+            faceRig.localPosition = new Vector3(0f, 0.26f, 0.24f);
+            faceRig.localRotation = Quaternion.Euler(12f, 0f, 0f);
 
-            Color eyeDark = new Color(0.06f, 0.08f, 0.14f, 1f);
-            // Forward-facing cute mascot eyes perched on the upper front-top dome (looking down the track like Concept A!)
+            Shader unlitSh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            Material whiteMat = new Material(unlitSh) { name = "JellyEyeScleraMat", renderQueue = 3025 };
+            if (whiteMat.HasProperty("_BaseColor")) whiteMat.SetColor("_BaseColor", Color.white);
+            if (whiteMat.HasProperty("_Smoothness")) whiteMat.SetFloat("_Smoothness", 0.92f);
+
+            Material pupilMat = new Material(unlitSh) { name = "JellyEyePupilMat", renderQueue = 3026 };
+            if (pupilMat.HasProperty("_BaseColor")) pupilMat.SetColor("_BaseColor", new Color(0.06f, 0.08f, 0.16f, 1f));
+            if (pupilMat.HasProperty("_Smoothness")) pupilMat.SetFloat("_Smoothness", 0.95f);
+
+            Material glintMat = new Material(unlitSh) { name = "JellyEyeGlintMat", renderQueue = 3027 };
+            if (glintMat.HasProperty("_BaseColor")) glintMat.SetColor("_BaseColor", Color.white);
+            if (glintMat.HasProperty("_EmissionColor"))
+            {
+                glintMat.EnableKeyword("_EMISSION");
+                glintMat.SetColor("_EmissionColor", Color.white * 0.85f);
+            }
+
             for (int s = -1; s <= 1; s += 2)
             {
                 var eyeWhite = GameObject.CreatePrimitive(PrimitiveType.Sphere);
                 eyeWhite.name = s < 0 ? "EyeWhiteL" : "EyeWhiteR";
                 DestroyCollider(eyeWhite);
                 eyeWhite.transform.SetParent(faceRig, false);
-                eyeWhite.transform.localPosition = new Vector3(s * 0.20f, 0.275f, 0.24f);
-                eyeWhite.transform.localRotation = Quaternion.Euler(18f, s * 16f, 0f);
-                eyeWhite.transform.localScale = new Vector3(0.165f, 0.175f, 0.125f);
-                LevelLoader.ApplyMaterialOrColor(eyeWhite, null, Color.white);
+                eyeWhite.transform.localPosition = new Vector3(s * 0.195f, 0.02f, 0.04f);
+                eyeWhite.transform.localRotation = Quaternion.Euler(0f, s * 18f, 0f);
+                eyeWhite.transform.localScale = new Vector3(0.185f, 0.215f, 0.125f);
+                eyeWhite.GetComponent<MeshRenderer>().sharedMaterial = whiteMat;
 
                 var pupil = GameObject.CreatePrimitive(PrimitiveType.Sphere);
                 pupil.name = "Pupil";
                 DestroyCollider(pupil);
                 pupil.transform.SetParent(eyeWhite.transform, false);
-                pupil.transform.localPosition = new Vector3(0f, 0.06f, 0.32f);
-                pupil.transform.localScale = new Vector3(0.62f, 0.62f, 0.55f);
-                LevelLoader.ApplyMaterialOrColor(pupil, null, eyeDark);
+                pupil.transform.localPosition = new Vector3(0f, 0.04f, 0.36f);
+                pupil.transform.localScale = new Vector3(0.68f, 0.68f, 0.55f);
+                pupil.GetComponent<MeshRenderer>().sharedMaterial = pupilMat;
 
                 var glint = GameObject.CreatePrimitive(PrimitiveType.Sphere);
                 glint.name = "EyeGlint";
                 DestroyCollider(glint);
                 glint.transform.SetParent(pupil.transform, false);
-                glint.transform.localPosition = new Vector3(-0.24f, 0.28f, 0.40f);
-                glint.transform.localScale = new Vector3(0.32f, 0.32f, 0.32f);
-                LevelLoader.ApplyMaterialOrColor(glint, null, Color.white);
+                glint.transform.localPosition = new Vector3(-0.22f, 0.26f, 0.42f);
+                glint.transform.localScale = new Vector3(0.36f, 0.36f, 0.36f);
+                glint.GetComponent<MeshRenderer>().sharedMaterial = glintMat;
             }
+        }
+
+        private void EnsureGhostVisualObject()
+        {
+            if (trackRoot == null) EnsureTrackRoot();
+            if (_ghostJellyVisual == null)
+            {
+                var existing = trackRoot.Find("GhostRunnerJelly");
+                if (existing != null) _ghostJellyVisual = existing.gameObject;
+                else
+                {
+                    _ghostJellyVisual = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                    _ghostJellyVisual.name = "GhostRunnerJelly";
+                    DestroyCollider(_ghostJellyVisual);
+                    _ghostJellyVisual.transform.SetParent(trackRoot, false);
+                    BlenderKitModelSpawner.ApplyBlenderJellyMesh(_ghostJellyVisual);
+                    Shader glassSh = Resources.Load<Shader>("Shaders/GlassPickupOrb") ?? Shader.Find("ProjectJelly/GlassPickupOrb");
+                    if (glassSh != null)
+                    {
+                        var gMat = new Material(glassSh) { name = "GhostAquaJellyMat" };
+                        gMat.SetColor("_BaseColor", new Color(0.24f, 0.96f, 1.00f, 0.38f));
+                        gMat.SetColor("_RimColor", new Color(0.85f, 1.00f, 1.00f, 0.90f));
+                        var mr = _ghostJellyVisual.GetComponent<MeshRenderer>();
+                        if (mr != null) mr.sharedMaterial = gMat;
+                    }
+                }
+            }
+            _ghostJellyVisual.SetActive(MetaSystem.HasActiveGhost);
         }
 
         private GameObject CreateShadowDisc(string name)
@@ -859,6 +1001,7 @@ namespace Jelly
             _secondaryShadowDisc = null;
             _waterOceanPlane = null;
             _waterOceanMat = null;
+            _ghostJellyVisual = null;
         }
 
         public static void EvaluateRoadCurve(float z, out Vector3 pos, out Quaternion rot, out Vector3 right)
@@ -897,13 +1040,13 @@ namespace Jelly
             if (IsSplit)
             {
                 QuestSplitsCount++;
-                PlayerPrefs.SetInt("JellyQuestSplits", QuestSplitsCount);
+                PlayerPrefs.SetInt("PJ2_CleanQuestSplits", QuestSplitsCount);
             }
             if (primaryPlayer != null)
                 SpawnJellySplash(primaryPlayer.transform.position, IsSplit ? new Color(0.75f, 0.38f, 1.00f) : new Color(1.00f, 0.82f, 0.20f), 7);
             SetBanner(IsSplit
-                ? "🟣 İKİYE BÖLÜNDÜN (÷2)! İkiz Parçalar (%50 kütle) ile tünellerden geç!"
-                : "🟡 BİRLEŞTİN (><)! Tek parça halinde ilerliyorsun!", 2.2f);
+                ? "İKİYE BÖLÜNDÜN (÷2)! İkiz Parçalar (%50 kütle) ile tünellerden geç!"
+                : "BİRLEŞTİN (><)! Tek parça halinde ilerliyorsun!", 2.2f);
         }
 
         private void Update()
@@ -922,21 +1065,13 @@ namespace Jelly
             }
 
             UpdateParallaxLayers(Time.deltaTime);
+            _scenic?.StepScenicAnimations(Time.deltaTime);
+            bool activelyRunning = CurrentScreen == JellyScreenMode.Playing && !IsLevelCompleted && !IsGameOver;
+            _audio?.UpdateMusicLoop(MusicEnabled, activelyRunning, IsFeverActive);
 
-            // Pause forward movement when viewing MainMenu, Settings, or Paused; Swipe immediately starts from MainMenu!
+            // Pause forward movement when viewing MainMenu, Settings, Shop, Quests, or Paused
             if (CurrentScreen != JellyScreenMode.Playing)
             {
-                if (CurrentScreen == JellyScreenMode.MainMenu)
-                {
-                    var tsMenu = Touchscreen.current;
-                    bool swipeStart = (tsMenu != null && tsMenu.primaryTouch.press.isPressed && tsMenu.primaryTouch.delta.ReadValue().sqrMagnitude > 16f) ||
-                                      (Mouse.current != null && Mouse.current.leftButton.isPressed && Mouse.current.delta.ReadValue().sqrMagnitude > 16f);
-                    if (swipeStart)
-                    {
-                        CurrentScreen = JellyScreenMode.Playing;
-                        return;
-                    }
-                }
                 SyncJellyVisualsAndPosition(0f);
                 return;
             }
@@ -947,6 +1082,7 @@ namespace Jelly
             }
 
             float dt = Time.deltaTime;
+            _runElapsedSeconds += dt;
             if (_hitStopTimer > 0f)
             {
                 _hitStopTimer = Mathf.Max(0f, _hitStopTimer - dt);
@@ -959,6 +1095,9 @@ namespace Jelly
             if (_invulnerableTimer > 0f) _invulnerableTimer = Mathf.Max(0f, _invulnerableTimer - dt);
             if (_speedBoostTimer > 0f) _speedBoostTimer -= dt;
             if (_manualSplitCooldown > 0f) _manualSplitCooldown -= dt;
+            if (FeverTimer > 0f) FeverTimer = Mathf.Max(0f, FeverTimer - dt);
+            if (SlingshotTimer > 0f) SlingshotTimer = Mathf.Max(0f, SlingshotTimer - dt);
+            if (_grazeFaceTimer > 0f) _grazeFaceTimer = Mathf.Max(0f, _grazeFaceTimer - dt);
             if (MagnetTimer > 0f) MagnetTimer -= dt;
             if (SlowTimeTimer > 0f)
             {
@@ -1003,98 +1142,114 @@ namespace Jelly
             bool pointerActive = false;
             float screenWidth = Mathf.Max(400f, Screen.width);
             float screenHeight = Mathf.Max(600f, Screen.height);
-            float topSafePauseZone = Screen.height * 0.90f; // Only exclude top-most HUD bar
+            float topSafePauseZone = Screen.height * 0.88f;
+            Vector2 pointerPos = Vector2.zero;
             var ts = Touchscreen.current;
             if (ts != null && ts.primaryTouch.press.isPressed)
             {
-                Vector2 p = ts.primaryTouch.position.ReadValue();
-                if (p.y < topSafePauseZone)
-                {
-                    pointerActive = true;
-                    if (!_dragging) { _dragging = true; _dragPrevPos = p; }
-                    Vector2 delta = p - _dragPrevPos;
-                    dragDeltaOffset = (delta.x / screenWidth) * roadWidth * 2.05f;
-                    _targetMorphAxis = Mathf.Clamp(_targetMorphAxis + (delta.y / screenHeight) * 4.2f, -1f, 1f);
-                    _dragPrevPos = p;
-                }
+                pointerPos = ts.primaryTouch.position.ReadValue();
+                pointerActive = pointerPos.y < topSafePauseZone;
             }
             else if (Mouse.current != null && Mouse.current.leftButton.isPressed)
             {
-                Vector2 p = Mouse.current.position.ReadValue();
-                if (p.y < topSafePauseZone)
+                pointerPos = Mouse.current.position.ReadValue();
+                pointerActive = pointerPos.y < topSafePauseZone;
+            }
+
+            if (pointerActive)
+            {
+                if (!_dragging)
                 {
-                    pointerActive = true;
-                    if (!_dragging) { _dragging = true; _dragPrevPos = p; }
-                    Vector2 delta = p - _dragPrevPos;
-                    dragDeltaOffset = (delta.x / screenWidth) * roadWidth * 2.05f;
-                    _targetMorphAxis = Mathf.Clamp(_targetMorphAxis + (delta.y / screenHeight) * 4.2f, -1f, 1f);
-                    _dragPrevPos = p;
+                    _dragging = true;
+                    _dragPrevPos = pointerPos;
+                    _touchDownPos = pointerPos;
+                    _verticalDominantGesture = false;
                 }
+                Vector2 delta = pointerPos - _dragPrevPos;
+                Vector2 totalFromDown = pointerPos - _touchDownPos;
+
+                // Axis-dominance filtering: prevents vertical Squish & Snap swipes from accidentally swerving sideways!
+                float normDx = Mathf.Abs(delta.x) / screenWidth;
+                float normDy = Mathf.Abs(delta.y) / screenHeight;
+                if (Mathf.Abs(totalFromDown.y) > Mathf.Abs(totalFromDown.x) * 1.18f && Mathf.Abs(totalFromDown.y) > 12f)
+                    _verticalDominantGesture = true;
+                else if (normDx > normDy * 1.45f && Mathf.Abs(delta.x) > 6f)
+                    _verticalDominantGesture = false;
+
+                float steerAtten = (SquishAndSnapMode && _verticalDominantGesture) ? 0.15f : 1.0f;
+                dragDeltaOffset = (delta.x / screenWidth) * roadWidth * 1.95f * steerAtten;
+                _targetMorphAxis = Mathf.Clamp(_targetMorphAxis + (delta.y / screenHeight) * 5.2f, -1f, 1f);
+                _dragPrevPos = pointerPos;
             }
             else
             {
                 _dragging = false;
+                _verticalDominantGesture = false;
             }
 
-            // Active Morph spring return to neutral when neither vertical key nor drag is holding a shape
+            // Hold-latch while finger stays pressed; crisp elastic snap back to neutral only on release!
             if (Mathf.Abs(keyMorphInput) > 0.01f)
             {
-                _targetMorphAxis = Mathf.MoveTowards(_targetMorphAxis, keyMorphInput, dt * 6.5f);
+                _targetMorphAxis = Mathf.MoveTowards(_targetMorphAxis, keyMorphInput, dt * 7.5f);
             }
             else if (!pointerActive)
             {
-                _targetMorphAxis = Mathf.MoveTowards(_targetMorphAxis, 0f, dt * 4.2f);
+                _targetMorphAxis = Mathf.MoveTowards(_targetMorphAxis, 0f, dt * 5.6f);
             }
-            else
-            {
-                // Gentle decay while dragging horizontally so shape naturally relaxes unless actively dragged vertically
-                _targetMorphAxis = Mathf.MoveTowards(_targetMorphAxis, 0f, dt * 0.85f);
-            }
-            ActiveMorphAxis = Mathf.SmoothDamp(ActiveMorphAxis, _targetMorphAxis, ref _morphVelocity, 0.075f, 18f, dt);
+            ActiveMorphAxis = Mathf.SmoothDamp(ActiveMorphAxis, _targetMorphAxis, ref _morphVelocity, 0.065f, 22f, dt);
 
-            // Mass-responsive steering agility: lighter jelly is snappier, giant jelly feels heavier
-            float massAgility = Mathf.Lerp(1.22f, 0.80f, Mathf.InverseLerp(45f, 160f, CurrentMass));
+            float massAgility = Mathf.Lerp(1.22f, 0.82f, Mathf.InverseLerp(45f, 160f, CurrentMass));
             float maxOffset = IsSplit ? maxLateralOffset - 0.80f : maxLateralOffset;
             float nextOffset = CurrentLateralOffset + (_smoothedSteerInput * lateralSteerSpeed * massAgility * dt) + (dragDeltaOffset * massAgility) + conveyorDelta;
 
-            // Gentle magnetic funnel assist when approaching TwinSplitTunnels or MovingTwinTunnels while split
-            if (IsSplit)
+            // Squish & Snap Flow Assist: gentle magnetic funneling + automatic prism split/merge around twin tunnels!
+            for (int i = 0; i < _activeObstacles.Count; i++)
             {
-                for (int i = 0; i < _activeObstacles.Count; i++)
+                var o = _activeObstacles[i];
+                if (o == null || o.resolved) continue;
+                float distToGate = o.trackZ - CurrentDistance;
+                if (distToGate <= 0f || distToGate > 9.0f) continue;
+
+                if (SquishAndSnapMode && (o.obstacleType == EndlessObstacleType.TwinSplitTunnels || o.obstacleType == EndlessObstacleType.MovingTwinTunnels))
                 {
-                    var o = _activeObstacles[i];
-                    if (o == null || o.resolved) continue;
-                    if (o.obstacleType == EndlessObstacleType.TwinSplitTunnels || o.obstacleType == EndlessObstacleType.MovingTwinTunnels)
+                    if (!IsSplit && distToGate < 5.5f) SetSplitState(true);
+                    float targetCenter = o.obstacleType == EndlessObstacleType.MovingTwinTunnels ? o.CurrentOpeningCenterX : 0f;
+                    if (!pointerActive || _verticalDominantGesture)
+                        nextOffset = Mathf.MoveTowards(nextOffset, targetCenter, dt * 3.8f);
+                }
+                else if (SquishAndSnapMode && (!pointerActive || _verticalDominantGesture))
+                {
+                    if (o.obstacleType == EndlessObstacleType.SmallCenterHole ||
+                        o.obstacleType == EndlessObstacleType.VerticalCrusherGate ||
+                        o.obstacleType == EndlessObstacleType.HeavySmashWall ||
+                        o.obstacleType == EndlessObstacleType.FlexibleSqueezeGate)
                     {
-                        float distToGate = o.trackZ - CurrentDistance;
-                        float targetCenter = o.obstacleType == EndlessObstacleType.MovingTwinTunnels ? o.CurrentOpeningCenterX : 0f;
-                        if (distToGate > 0f && distToGate < 8.5f && Mathf.Abs(nextOffset - targetCenter) < 1.55f)
-                        {
-                            nextOffset = Mathf.MoveTowards(nextOffset, targetCenter, dt * 3.0f);
-                        }
+                        if (IsSplit && distToGate < 6.0f) SetSplitState(false);
+                        if (Mathf.Abs(nextOffset) < 1.35f)
+                            nextOffset = Mathf.MoveTowards(nextOffset, 0f, dt * 3.4f);
                     }
                 }
             }
 
             CurrentLateralOffset = Mathf.Clamp(nextOffset, -maxOffset, maxOffset);
 
-            // 2. Advance along the course + Update Vertical Jump / Double-Decker Elevation (continuous forward flow)
+            // 2. Advance along the course with Fever & Slingshot Pop velocity boosts!
             float levelSpeedMult = _currentBlueprint != null ? _currentBlueprint.SpeedMultiplier : 1f;
             float speed = Mathf.Min(maxForwardSpeed, baseForwardSpeed * levelSpeedMult);
+            if (IsFeverActive)
+                speed *= 1.28f;
+            if (SlingshotTimer > 0f)
+                speed *= 1.26f;
             if (_speedBoostTimer > 0f)
-                speed *= 1.35f;
+                speed *= 1.32f;
             if (SlowTimeTimer > 0f)
                 speed *= 0.80f;
-            if (_onStickyFloor)
-                speed *= 0.68f;
-            if (_bounceCooldown > 0f)
-            {
-                // Elastic spring knockback so the player physically bounces off solid walls instead of clipping through!
-                float tBounce = Mathf.Clamp01(_bounceCooldown / 0.32f);
-                speed = -5.6f * tBounce;
-            }
+            if (_onStickyFloor && !IsFeverActive)
+                speed *= 0.72f;
 
             CurrentDistance = Mathf.Max(0f, CurrentDistance + speed * dt);
+            MetaSystem.RecordLiveStep(CurrentDistance, CurrentLateralOffset, ActiveMorphAxis, CurrentMass);
+            UpdateGhostRunnerVisual(speed);
 
             UpdateVerticalAndSegmentMechanics(dt);
 
@@ -1153,7 +1308,7 @@ namespace Jelly
                                 _wobbleAmplitude = 0.30f;
                                 _wobblePhase = 0f;
                                 AddScoreWithCombo(30);
-                                SetBanner("🟢 ZIPLAMA PEDİ! Üst seviyeye fırladın! (+30 Puan)", 2.0f);
+                                SetBanner("ZIPLAMA PEDİ! Üst seviyeye fırladın! (+30 Puan)", 2.0f);
                             }
                             break;
                     }
@@ -1182,7 +1337,7 @@ namespace Jelly
                     _wobbleAmplitude = 0.28f;
                     _wobblePhase = 0f;
                     AddScoreWithCombo(25);
-                    SetBanner("🚀 RAMPADAN HAVALANDIN! (+25 Puan)", 2.0f);
+                    SetBanner("RAMPADAN HAVALANDIN! (+25 Puan)", 2.0f);
                 }
 
                 // 2. Check if currently over DoubleDeckerOverpass Upper Deck
@@ -1208,7 +1363,7 @@ namespace Jelly
                                 AddScoreWithCombo(40);
                                 if (primaryPlayer != null)
                                     SpawnJellySplash(primaryPlayer.transform.position, new Color(0.28f, 0.95f, 1.00f), 12);
-                                SetBanner("💥 AĞIR JÖLEYLE ÜST KAT CAMINI KIRIP ALT KATA İNDİN! (+40 Puan)", 2.6f);
+                                SetBanner("AĞIR JÖLEYLE ÜST KAT CAMINI KIRIP ALT KATA İNDİN! (+40 Puan)", 2.6f);
                             }
                         }
                     }
@@ -1225,14 +1380,14 @@ namespace Jelly
                         CurrentMass -= 20f;
                         if (CurrentMass < 22f)
                         {
-                            TriggerGameOver("💥 ÇATAL KÖPRÜ ORTASINDAKİ UÇURUMA DÜŞTÜN!");
+                            TriggerGameOver("ÇATAL KÖPRÜ ORTASINDAKİ UÇURUMA DÜŞTÜN!");
                             return;
                         }
                         // Nudge onto nearest bridge deck
                         CurrentLateralOffset = CurrentLateralOffset >= 0f ? 1.55f : -1.55f;
                         _wobbleAmplitude = 0.34f;
                         _wobblePhase = 0f;
-                        SetBanner("⚠ ORTASI UÇURUM (-20 Kütle)! Bölün (÷2) veya yan köprüde kal!", 2.5f);
+                        SetBanner("ORTASI UÇURUM (-20 Kütle)! Bölün (÷2) veya yan köprüde kal!", 2.5f);
                     }
                 }
 
@@ -1249,7 +1404,7 @@ namespace Jelly
                             _wobbleAmplitude = 0.30f;
                             _wobblePhase = 0f;
                             AddScoreWithCombo(30);
-                            SetBanner("✂ MAVİ LAZER JÖLEYİ ORTADAN İKİYE (÷2) BÖLDÜ! (+30 Puan)", 2.5f);
+                            SetBanner("MAVİ LAZER JÖLEYİ ORTADAN İKİYE (÷2) BÖLDÜ! (+30 Puan)", 2.5f);
                         }
                     }
                     else
@@ -1260,7 +1415,7 @@ namespace Jelly
                             _wobbleAmplitude = 0.28f;
                             _wobblePhase = 0f;
                             AddScoreWithCombo(25);
-                            SetBanner("✂ KIRMIZI LAZER FAZLA KÜTLEYİ 70'E TIRAŞLADI! Dar geçide hazırsın!", 2.5f);
+                            SetBanner("KIRMIZI LAZER FAZLA KÜTLEYİ 70'E TIRAŞLADI! Dar geçide hazırsın!", 2.5f);
                         }
                     }
                 }
@@ -1276,7 +1431,7 @@ namespace Jelly
                         else if (CurrentLateralOffset > 0.65f) _currentDyeColorIndex = 2;
                         else _currentDyeColorIndex = 1;
 
-                        SetBanner($"🎨 JÖLE RENGİ {DyeColorNames[_currentDyeColorIndex]} OLDU!", 2.0f);
+                        SetBanner($"JÖLE RENGİ {DyeColorNames[_currentDyeColorIndex]} OLDU!", 2.0f);
                     }
 
                     if (!node.colorGateResolved && Mathf.Abs(CurrentDistance - node.colorGateZ) <= 0.75f)
@@ -1286,54 +1441,66 @@ namespace Jelly
                         {
                             ComboCount++;
                             AddScoreWithCombo(45);
-                            SetBanner($"✓ {DyeColorNames[node.requiredColorIndex]} ENERJİ KAPISINDAN UYUMLA GEÇTİN! (+45 Puan)", 2.4f);
+                            SetBanner($"{DyeColorNames[node.requiredColorIndex]} ENERJİ KAPISINDAN UYUMLA GEÇTİN! (+45 Puan)", 2.4f);
                         }
                         else
                         {
                             CurrentMass -= 20f;
                             if (CurrentMass < 22f)
                             {
-                                TriggerGameOver("💥 YANLIŞ RENKLİ ENERJİ BARİYERİNDE ERİDİN!");
+                                TriggerGameOver("YANLIŞ RENKLİ ENERJİ BARİYERİNDE ERİDİN!");
                                 return;
                             }
-                            SetBanner($"⚠ YANLIŞ RENK (-20 Kütle)! {DyeColorNames[node.requiredColorIndex]} boyadan geçmeliydin!", 2.5f);
+                            SetBanner($"YANLIŞ RENK (-20 Kütle)! {DyeColorNames[node.requiredColorIndex]} boyadan geçmeliydin!", 2.5f);
                         }
                     }
                 }
 
-                // 6. Level Finale Multiplier Walls (x2, x3, x5, x10) & Level Complete!
+                // 6. Level Finale Multiplier Walls (x2, x3, x5, x10) + ASMR Wire-Grid Slicer Finale!
                 if (node.moduleType == TrackSegmentModuleType.LevelFinaleMultiplier && !node.wallResolved &&
                     CurrentDistance >= node.wallZ - 0.45f)
                 {
                     node.wallResolved = true;
-                    if (CurrentMass >= node.requiredMassToBreak || node.isFinalGoalLine)
+                    bool canBreakWall = IsFeverActive || CurrentMass >= node.requiredMassToBreak;
+                    if (canBreakWall)
                     {
                         LastMultiplierReached = Mathf.Max(LastMultiplierReached, node.multiplierValue);
                         if (node.breakableWallVisual != null)
                             node.breakableWallVisual.gameObject.SetActive(false);
-                        if (primaryPlayer != null)
-                            SpawnJellySplash(primaryPlayer.transform.position, new Color(1f, 0.84f, 0.20f), 14);
+                        SpawnCrystalShatterBurst(node.transform.position + Vector3.up * 1.1f);
+                        _audio?.PlayAsmrSliceStep(SoundEnabled, VibrationEnabled, node.multiplierValue);
 
-                        Score += 50 * node.multiplierValue;
+                        int bonusPts = 60 * node.multiplierValue;
+                        Score += bonusPts;
+                        LastRunDropletsEarned += node.multiplierValue * 2;
+                        MetaSystem.AddDroplets(node.multiplierValue * 2);
                         if (Score > HighScore)
                         {
                             HighScore = Score;
                             PlayerPrefs.SetInt("JellyEndlessHighScore", HighScore);
                         }
+                        OnFloatingFeedback?.Invoke($"x{node.multiplierValue} BONUS! +{bonusPts}", new Color(1f, 0.88f, 0.24f));
 
                         if (node.isFinalGoalLine)
                         {
+                            if (primaryPlayer != null)
+                            {
+                                _vfx?.PlayAsmrSlicerBurst(primaryPlayer.transform.position, _lastAppliedJellyTint, 42);
+                                primaryPlayer.gameObject.SetActive(false);
+                                if (_secondarySplitVisual != null) _secondarySplitVisual.SetActive(false);
+                            }
                             CompleteCurrentLevel();
                             return;
                         }
                         else
                         {
-                            SetBanner($"💥 x{node.multiplierValue} FİNAL DUVARINI YIKTIN! (+{50 * node.multiplierValue} Puan)", 2.0f);
+                            SetBanner($"x{node.multiplierValue} HEDEFİNİ KIRDIN! (+{bonusPts} Puan)", 1.8f);
                         }
                     }
                     else
                     {
-                        // Not enough mass to break this higher multiplier wall -> level finishes here with the multiplier reached so far!
+                        if (primaryPlayer != null)
+                            _vfx?.PlayAsmrSlicerBurst(primaryPlayer.transform.position, _lastAppliedJellyTint, 28);
                         CompleteCurrentLevel();
                         return;
                     }
@@ -1371,12 +1538,29 @@ namespace Jelly
         {
             IsLevelCompleted = true;
             _audio?.PlayLevelWin(SoundEnabled, VibrationEnabled);
-            if (CurrentLevelNumber >= HighestUnlockedLevel)
+            LastRunBeatGhost = MetaSystem.CommitGhostIfNewBest(Score, CurrentDistance, CurrentLateralOffset, CurrentMass);
+            LeagueSystem.AddWeeklyPoints(Score);
+
+            int finishDroplets = 20 + LastMultiplierReached * 3;
+            if (IsDailySplashRun)
             {
-                HighestUnlockedLevel = CurrentLevelNumber + 1;
-                PlayerPrefs.SetInt("JellyHighestLevel", HighestUnlockedLevel);
+                int dailyDrops = MetaSystem.CompleteDailySplashRun(Score, out bool unlockedHoney);
+                LastRunDropletsEarned += dailyDrops;
+                SetBanner(unlockedHoney
+                    ? $"GÜNLÜK PARKUR TAMAM! 7 GÜN SERİ ÖDÜLÜ: ALTIN BAL JÖLE AÇILDI!"
+                    : $"GÜNLÜK PARKUR TAMAM! SERİ: {MetaSystem.DailyStreakCount} GÜN (+{LastRunDropletsEarned} Damla)", 999f);
             }
-            SetBanner($"🎉 SEVİYE {CurrentLevelNumber} TAMAMLANDI! (x{LastMultiplierReached} Çarpan Bonusu!)", 999f);
+            else
+            {
+                LastRunDropletsEarned += finishDroplets;
+                MetaSystem.AddDroplets(finishDroplets);
+                if (CurrentLevelNumber >= HighestUnlockedLevel)
+                {
+                    HighestUnlockedLevel = CurrentLevelNumber + 1;
+                    PlayerPrefs.SetInt("JellyHighestLevel", HighestUnlockedLevel);
+                }
+                SetBanner($"SEVİYE {CurrentLevelNumber} TAMAMLANDI! (x{LastMultiplierReached} ASMR Dilimleme Bonusu!)", 999f);
+            }
         }
 
         public static float ComputeVisualDiameter(float mass)
@@ -1437,9 +1621,10 @@ namespace Jelly
                 ? Mathf.Lerp(1f, 0.85f, ActiveMorphAxis)
                 : Mathf.Lerp(1f, 1.12f, -ActiveMorphAxis);
 
-            float scaleX = diameter * (0.98f + stretchPhase * 0.32f + wobble) * morphX;
-            float scaleY = diameter * Mathf.Max(0.45f, 1.02f - stretchPhase * 0.18f - wobble * 0.55f) * morphY;
-            float scaleZ = diameter * (0.98f - stretchPhase * 0.10f - wobble * 0.20f) * morphZ;
+            // Grounded plump gummy proportions (wider settled base, slightly lower dome -> feels weighty, not an egg!)
+            float scaleX = diameter * (1.06f + stretchPhase * 0.32f + wobble) * morphX;
+            float scaleY = diameter * Mathf.Max(0.45f, 0.90f - stretchPhase * 0.18f - wobble * 0.55f) * morphY;
+            float scaleZ = diameter * (1.04f - stretchPhase * 0.10f - wobble * 0.20f) * morphZ;
             Vector3 jellyScale = new Vector3(scaleX, scaleY, scaleZ);
             Quaternion bankRot = roadRot * Quaternion.Euler(0f, 0f, -_smoothedSteerInput * 11f);
 
@@ -1558,21 +1743,91 @@ namespace Jelly
                 }
             }
 
-            // Zero-GC TrailRenderer: only emit sleek glow ribbon during SpeedBoost (prevents boxy band under jelly)
+            // Sync GPU Rainbow Fever & Jelly Kitchen Material Style to JellyRealtimeDeformer
+            float fever01 = IsFeverActive ? Mathf.Clamp01(FeverTimer * 2.5f) : 0f;
+            var pDef = primaryPlayer.GetComponentInChildren<JellyRealtimeDeformer>();
+            if (pDef != null) pDef.SetFeverAndSkinStyle(fever01, SelectedSkinIndex);
+            if (_secondarySplitVisual != null && _secondarySplitVisual.activeSelf)
+            {
+                var sDef = _secondarySplitVisual.GetComponentInChildren<JellyRealtimeDeformer>();
+                if (sDef != null) sDef.SetFeverAndSkinStyle(fever01, SelectedSkinIndex);
+            }
+
+            UpdateExpressiveFaceRig(primaryPlayer.transform, pDef, dt);
+            if (_secondarySplitVisual != null && _secondarySplitVisual.activeSelf)
+                UpdateExpressiveFaceRig(_secondarySplitVisual.transform, null, dt);
+
+            // Continuous Wet Water-Slide Trail styled by SelectedTrailIndex & boosted during Slingshot / Fever!
             if (Application.isPlaying)
             {
                 EnsureJellyTrailRenderers(stateTint);
-                bool emitTrail = forwardDelta > 0.01f && CurrentScreen == JellyScreenMode.Playing && _speedBoostTimer > 0f;
+                bool emitTrail = forwardDelta > 0.002f && CurrentScreen == JellyScreenMode.Playing;
+                float speedRatio = Mathf.Clamp01((forwardDelta / Mathf.Max(0.001f, dt) - 8f) / 8f);
+                float widthBoost = (IsFeverActive || SlingshotTimer > 0f || _speedBoostTimer > 0f) ? 1.38f : 1.0f;
                 if (_primaryTrail != null)
                 {
                     _primaryTrail.emitting = emitTrail;
-                    _primaryTrail.startWidth = Mathf.Clamp(scaleX * 0.26f, 0.14f, 0.36f);
+                    _primaryTrail.startWidth = Mathf.Clamp(scaleX * 0.34f * widthBoost, 0.16f, 0.54f);
+                    JellyVFXDirector.ConfigureWetSlideTrail(_primaryTrail, stateTint, SelectedTrailIndex, IsFeverActive, speedRatio);
                 }
                 if (_secondaryTrail != null)
                 {
                     _secondaryTrail.emitting = emitTrail && _secondarySplitVisual != null && _secondarySplitVisual.activeSelf;
-                    _secondaryTrail.startWidth = Mathf.Clamp(scaleX * 0.22f, 0.12f, 0.30f);
+                    _secondaryTrail.startWidth = Mathf.Clamp(scaleX * 0.28f * widthBoost, 0.14f, 0.44f);
+                    JellyVFXDirector.ConfigureWetSlideTrail(_secondaryTrail, stateTint, SelectedTrailIndex, IsFeverActive, speedRatio);
                 }
+            }
+        }
+
+        private void UpdateExpressiveFaceRig(Transform jellyRoot, JellyRealtimeDeformer deformer, float dt)
+        {
+            if (jellyRoot == null) return;
+            Transform face = jellyRoot.Find("CuteFaceRig");
+            if (face == null) return;
+
+            _eyeBlinkTimer -= dt;
+            if (_eyeBlinkTimer < -0.11f) _eyeBlinkTimer = Random.Range(2.4f, 4.4f);
+            bool blinking = _eyeBlinkTimer <= 0f;
+
+            float squashY = deformer != null ? deformer.CurrentTotalSquashY : 0f;
+            float shearX = deformer != null ? deformer.CurrentLateralShear : 0f;
+            float scaleZ = deformer != null ? deformer.CurrentSqueezeScaleZ : 1f;
+
+            face.localPosition = new Vector3(shearX * 0.65f, 0.26f * (1f + squashY * 0.85f), 0.24f * scaleZ);
+
+            float eyeScaleY = blinking ? 0.03f : (ActiveMorphAxis < -0.25f ? 0.13f : (ActiveMorphAxis > 0.25f ? 0.26f : 0.215f));
+            float eyeScaleX = ActiveMorphAxis < -0.25f ? 0.22f : (IsFeverActive ? 0.21f : 0.185f);
+
+            for (int i = 0; i < face.childCount; i++)
+            {
+                var eye = face.GetChild(i);
+                if (eye.name.StartsWith("EyeWhite"))
+                    eye.localScale = new Vector3(eyeScaleX, eyeScaleY, 0.125f);
+            }
+            JellyAccessoryAndExpressionController.AnimateExpressionAndAccessory(jellyRoot, deformer, ActiveMorphAxis, IsFeverActive, _grazeFaceTimer > 0f);
+        }
+
+        private void UpdateGhostRunnerVisual(float currentSpeed)
+        {
+            if (_ghostJellyVisual == null || !MetaSystem.HasActiveGhost) return;
+            if (MetaSystem.TryEvaluateGhostAtTime(_runElapsedSeconds, baseForwardSpeed * (_currentBlueprint != null ? _currentBlueprint.SpeedMultiplier : 1f),
+                    out float gz, out float gx, out float gm, out float gmass))
+            {
+                GhostDeltaMeters = CurrentDistance - gz;
+                if (gz > CurrentLevelTotalLength + 2f)
+                {
+                    if (_ghostJellyVisual.activeSelf) _ghostJellyVisual.SetActive(false);
+                    return;
+                }
+                if (!_ghostJellyVisual.activeSelf) _ghostJellyVisual.SetActive(true);
+                EvaluateRoadCurve(gz, out Vector3 rc, out Quaternion rr, out Vector3 rRight);
+                Vector3 rUp = rr * Vector3.up;
+                float gd = ComputeVisualDiameter(gmass);
+                float mx = gm >= 0f ? Mathf.Lerp(1f, 0.62f, gm) : Mathf.Lerp(1f, 1.42f, -gm);
+                float my = gm >= 0f ? Mathf.Lerp(1f, 1.48f, gm) : Mathf.Lerp(1f, 0.54f, -gm);
+                _ghostJellyVisual.transform.position = rc + rRight * gx + rUp * (gd * my * 0.42f + 0.02f);
+                _ghostJellyVisual.transform.rotation = rr;
+                _ghostJellyVisual.transform.localScale = new Vector3(gd * mx, gd * 0.90f * my, gd);
             }
         }
 
@@ -1638,13 +1893,13 @@ namespace Jelly
                     if (CurrentMass >= 150f && QuestReach150Count < 1)
                     {
                         QuestReach150Count = 1;
-                        PlayerPrefs.SetInt("JellyQuestMass150", 1);
+                        PlayerPrefs.SetInt("PJ2_CleanQuestMass150", 1);
                     }
                     _wobbleAmplitude = 0.24f;
                     _wobblePhase = 0f;
                     AddScoreWithCombo(15);
                     SpawnJellySplash(pickupWorldPos, new Color(0.22f, 0.95f, 0.48f), 7);
-                    SetBanner($"🟢 BÜYÜME KÜRESİ (+{amount:F0})! Kütle: {CurrentMass:F0}", 2.0f);
+                    SetBanner($"BÜYÜME KÜRESİ (+{amount:F0})! Kütle: {CurrentMass:F0}", 2.0f);
                     break;
 
                 case EndlessPickupType.Shrink:
@@ -1653,7 +1908,7 @@ namespace Jelly
                     _wobblePhase = 0f;
                     AddScoreWithCombo(15);
                     SpawnJellySplash(pickupWorldPos, new Color(0.98f, 0.30f, 0.38f), 7);
-                    SetBanner($"🔴 KÜÇÜLME KÜRESİ (-{amount:F0})! Kütle: {CurrentMass:F0} (Dar Geçide Hazır!)", 2.0f);
+                    SetBanner($"KÜÇÜLME KÜRESİ (-{amount:F0})! Kütle: {CurrentMass:F0} (Dar Geçide Hazır!)", 2.0f);
                     break;
 
                 case EndlessPickupType.Split:
@@ -1661,12 +1916,12 @@ namespace Jelly
                     {
                         IsSplit = true;
                         QuestSplitsCount++;
-                        PlayerPrefs.SetInt("JellyQuestSplits", QuestSplitsCount);
+                        PlayerPrefs.SetInt("PJ2_CleanQuestSplits", QuestSplitsCount);
                         _wobbleAmplitude = 0.28f;
                         _wobblePhase = 0f;
                         AddScoreWithCombo(20);
                         SpawnJellySplash(pickupWorldPos, new Color(0.75f, 0.35f, 1.00f), 9);
-                        SetBanner("🟣 BÖLÜNME KRİSTALİ (÷2)! Jöle 2 ikiz parçaya bölündü!", 2.5f);
+                        SetBanner("BÖLÜNME KRİSTALİ (÷2)! Jöle 2 ikiz parçaya bölündü!", 2.5f);
                     }
                     break;
 
@@ -1678,7 +1933,7 @@ namespace Jelly
                         _wobblePhase = 0f;
                         AddScoreWithCombo(20);
                         SpawnJellySplash(pickupWorldPos, new Color(1.00f, 0.84f, 0.22f), 9);
-                        SetBanner("🟡 BİRLEŞME HALKASI (><)! 2 parça tekrar birleşti!", 2.5f);
+                        SetBanner("BİRLEŞME HALKASI (><)! 2 parça tekrar birleşti!", 2.5f);
                     }
                     break;
 
@@ -1688,7 +1943,7 @@ namespace Jelly
                     _wobblePhase = 0f;
                     AddScoreWithCombo(25);
                     SpawnJellySplash(pickupWorldPos, new Color(0.20f, 0.92f, 1.00f), 10);
-                    SetBanner("⚡ SÜPER HIZ BANDI! (2.2 sn / +%35 Hız)", 2.0f);
+                    SetBanner("SÜPER HIZ BANDI! (2.2 sn / +%35 Hız)", 2.0f);
                     break;
 
                 case EndlessPickupType.Shield:
@@ -1697,7 +1952,7 @@ namespace Jelly
                     _wobblePhase = 0f;
                     AddScoreWithCombo(30);
                     SpawnJellySplash(pickupWorldPos, new Color(0.88f, 0.38f, 1.00f), 8);
-                    SetBanner("🛡 KALKAN AKTİF! (1 kez hasarı tamamen engeller!)", 2.4f);
+                    SetBanner("KALKAN AKTİF! (1 kez hasarı tamamen engeller!)", 2.4f);
                     break;
 
                 case EndlessPickupType.Magnet:
@@ -1706,7 +1961,7 @@ namespace Jelly
                     _wobblePhase = 0f;
                     AddScoreWithCombo(30);
                     SpawnJellySplash(pickupWorldPos, new Color(0.28f, 0.72f, 1.00f), 8);
-                    SetBanner("🧲 MIKNATIS AKTİF! (~3 sn tüm yararlı nesneleri çeker!)", 2.4f);
+                    SetBanner("MIKNATIS AKTİF! (~3 sn tüm yararlı nesneleri çeker!)", 2.4f);
                     break;
 
                 case EndlessPickupType.StarScore:
@@ -1714,7 +1969,7 @@ namespace Jelly
                     _wobbleAmplitude = 0.24f;
                     _wobblePhase = 0f;
                     SpawnJellySplash(pickupWorldPos, new Color(1.00f, 0.88f, 0.20f), 12);
-                    SetBanner("⭐ PUAN YILDIZI! (+500 Puan Bonusu!)", 2.2f);
+                    SetBanner("PUAN YILDIZI! (+500 Puan Bonusu!)", 2.2f);
                     break;
 
                 case EndlessPickupType.SlowTime:
@@ -1723,7 +1978,7 @@ namespace Jelly
                     _wobblePhase = 0f;
                     AddScoreWithCombo(30);
                     SpawnJellySplash(pickupWorldPos, new Color(0.98f, 0.72f, 0.28f), 8);
-                    SetBanner("⏳ YAVAŞ ZAMAN! (2 sn engeller yavaşladı!)", 2.2f);
+                    SetBanner("YAVAŞ ZAMAN! (2 sn engeller yavaşladı!)", 2.2f);
                     break;
             }
         }
@@ -1739,41 +1994,18 @@ namespace Jelly
             }
         }
 
-        private static void SpawnCrystalShatterBurst(Vector3 centerPos)
+        private void SpawnCrystalShatterBurst(Vector3 centerPos)
         {
             if (!Application.isPlaying) return;
-            for (int i = 0; i < 14; i++)
-            {
-                var shard = CreateWallBlock(null, "CrystalShard", centerPos + Random.insideUnitSphere * 0.9f,
-                    new Vector3(Random.Range(0.18f, 0.42f), Random.Range(0.22f, 0.55f), Random.Range(0.14f, 0.32f)),
-                    null, new Color(0.32f, 0.94f, 1.00f, 0.85f));
-                shard.transform.rotation = Random.rotation;
-                var rb = shard.AddComponent<Rigidbody>();
-                rb.mass = 0.12f;
-                rb.linearVelocity = new Vector3(Random.Range(-5.5f, 5.5f), Random.Range(3.2f, 8.2f), Random.Range(4.0f, 11.5f));
-                rb.angularVelocity = Random.insideUnitSphere * 12f;
-                Destroy(shard, 1.15f);
-            }
+            if (_vfx == null) _vfx = GetComponent<JellyVFXDirector>() ?? gameObject.AddComponent<JellyVFXDirector>();
+            _vfx.PlayCrystalShatter(centerPos, IsFeverActive);
         }
 
-        private static void SpawnJellySplash(Vector3 pos, Color col, int count)
+        private void SpawnJellySplash(Vector3 pos, Color col, int count)
         {
             if (!Application.isPlaying) return;
-
-            for (int i = 0; i < count; i++)
-            {
-                var drop = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                drop.name = "JellySplashDrop";
-                var c = drop.GetComponent<Collider>();
-                if (c != null) Destroy(c);
-                drop.transform.position = pos + Random.insideUnitSphere * 0.32f;
-                drop.transform.localScale = Vector3.one * Random.Range(0.10f, 0.22f);
-                LevelLoader.ApplyMaterialOrColor(drop, null, col);
-                var rb = drop.AddComponent<Rigidbody>();
-                rb.mass = 0.08f;
-                rb.linearVelocity = new Vector3(Random.Range(-3.5f, 3.5f), Random.Range(2.5f, 5.5f), Random.Range(1f, 6f));
-                Destroy(drop, 0.65f);
-            }
+            if (_vfx == null) _vfx = GetComponent<JellyVFXDirector>() ?? gameObject.AddComponent<JellyVFXDirector>();
+            _vfx.PlayStyledSplash(pos, col, count, SelectedEffectIndex);
         }
 
         private void CheckPickups(float dt)
@@ -1795,7 +2027,7 @@ namespace Jelly
                 if (p == null || p.IsConsumed || !p.gameObject.activeInHierarchy) continue;
 
                 // Magnet pulls beneficial pickups toward player!
-                if (MagnetTimer > 0f && p.pickupType != EndlessPickupType.Shrink)
+                if (MagnetTimer > 0f && (p.pickupType == EndlessPickupType.StarScore || p.pickupType == EndlessPickupType.SpeedBoost || p.pickupType == EndlessPickupType.Shield || p.pickupType == EndlessPickupType.SlowTime))
                 {
                     float dz = p.trackZ - CurrentDistance;
                     if (dz > -1f && dz < 11f)
@@ -1837,6 +2069,17 @@ namespace Jelly
 
         private void EvaluateObstaclePassage(EndlessGateObstacle obs)
         {
+            // Rainbow Fever Mode smashes cleanly through EVERY obstacle with 3x bonus & crystal burst!
+            if (IsFeverActive)
+            {
+                obs.ShatterBreakablePiece();
+                MetaSystem.RecordCrystalSmash();
+                SpawnCrystalShatterBurst(obs.transform.position + Vector3.up * 1.1f);
+                _audio?.PlayCrystalSmash(SoundEnabled, VibrationEnabled);
+                RegisterCleanGatePass(obs, 90, "FEVER PARÇALAMA! +90", isPerfectFit: true);
+                return;
+            }
+
             float leftPieceX = CurrentLateralOffset - 1.32f;
             float rightPieceX = CurrentLateralOffset + 1.32f;
 
@@ -1871,7 +2114,8 @@ namespace Jelly
                         case Phase2ObstacleOutcome.CrystalShatterPass:
                             obs.ShatterBreakablePiece();
                             QuestSmashWallsCount++;
-                            PlayerPrefs.SetInt("JellyQuestSmash", QuestSmashWallsCount);
+                            PlayerPrefs.SetInt("PJ2_CleanQuestSmash", QuestSmashWallsCount);
+                            MetaSystem.RecordCrystalSmash();
                             RegisterCleanGatePass(obs, eval.ScoreAwarded, eval.FeedbackBanner);
                             break;
 
@@ -1896,13 +2140,13 @@ namespace Jelly
 
                         if (leftInTunnel && rightInTunnel)
                         {
-                            RegisterCleanGatePass(obs, 40, "✓ İKİZ TÜNELDEN BÖLÜNEREK GEÇTİN! (+40 Puan)");
+                            RegisterCleanGatePass(obs, 40, "İKİZ TÜNELDEN BÖLÜNEREK GEÇTİN! (+40 Puan)");
                         }
                         else if (leftInTunnel || rightInTunnel)
                         {
                             float survivingX = leftInTunnel ? leftPieceX : rightPieceX;
                             SacrificeOneSplitPieceAndContinue(obs, survivingX,
-                                "⚠ BİR PARÇA DİREĞE ÇARPTI! Tünelden geçen parçayla devam (-%50 Kütle)!");
+                                "BİR PARÇA DİREĞE ÇARPTI! Tünelden geçen parçayla devam (-%50 Kütle)!");
                         }
                         else
                         {
@@ -1912,11 +2156,11 @@ namespace Jelly
                             {
                                 float survivingX = leftInRight ? leftPieceX : rightPieceX;
                                 SacrificeOneSplitPieceAndContinue(obs, survivingX,
-                                    "⚠ SADECE TEK PARÇA TÜNELE GİRDİ! Kalan parçayla devam (-%50 Kütle)!");
+                                    "SADECE TEK PARÇA TÜNELE GİRDİ! Kalan parçayla devam (-%50 Kütle)!");
                             }
                             else
                             {
-                                TriggerSolidWallBounce(obs, "💥 DİREĞE ÇARPTIN (-22 Kütle)! Tünellere hizalan!");
+                                TriggerSolidWallBounce(obs, "DİREĞE ÇARPTIN (-15 Kütle)! Tünellere hizalan!");
                             }
                         }
                     }
@@ -1925,11 +2169,11 @@ namespace Jelly
                         float relX = CurrentLateralOffset - shift;
                         if (Mathf.Abs(relX) >= 0.72f && Mathf.Abs(relX) <= 2.25f && CurrentMass <= 95f)
                         {
-                            RegisterCleanGatePass(obs, 30, "✓ YAN TÜNELDEN TEK PARÇA GEÇTİN! (+30 Puan)");
+                            RegisterCleanGatePass(obs, 30, "YAN TÜNELDEN TEK PARÇA GEÇTİN! (+30 Puan)");
                         }
                         else
                         {
-                            TriggerSolidWallBounce(obs, "💥 ORTADAKİ DİREĞE ÇARPTIN (-22 Kütle)! Bölün (÷2) veya yan tünele gir!");
+                            TriggerSolidWallBounce(obs, "ORTADAKİ DİREĞE ÇARPTIN (-15 Kütle)! Bölün (÷2) veya yan tünele gir!");
                         }
                     }
                     break;
@@ -1945,27 +2189,27 @@ namespace Jelly
                         bool rightOk = Mathf.Abs(rightPieceX - doorX) <= halfGap;
                         if (leftOk && rightOk)
                         {
-                            RegisterCleanGatePass(obs, 40, "✓ KAYAR KAPIDAN GEÇTİN! (+40 Puan)");
+                            RegisterCleanGatePass(obs, 40, "KAYAR KAPIDAN GEÇTİN! (+40 Puan)");
                         }
                         else if (leftOk || rightOk)
                         {
                             SacrificeOneSplitPieceAndContinue(obs, leftOk ? leftPieceX : rightPieceX,
-                                "⚠ KAYAR KAPI BİR PARÇAYI ÇARPTI! Açıklıktan geçenle devam!");
+                                "KAYAR KAPI BİR PARÇAYI ÇARPTI! Açıklıktan geçenle devam!");
                         }
                         else
                         {
-                            TriggerSolidWallBounce(obs, "💥 KAYAR DUVARA ÇARPTIN (-22 Kütle)! Açıklığı takip et!");
+                            TriggerSolidWallBounce(obs, "KAYAR DUVARA ÇARPTIN (-15 Kütle)! Açıklığı takip et!");
                         }
                         return;
                     }
 
                     if (Mathf.Abs(CurrentLateralOffset - doorX) <= halfGap)
                     {
-                        RegisterCleanGatePass(obs, 40, "✓ KAYAR KAPIDAN TAM ZAMANINDA GEÇTİN! (+40 Puan)");
+                        RegisterCleanGatePass(obs, 40, "KAYAR KAPIDAN TAM ZAMANINDA GEÇTİN! (+40 Puan)");
                     }
                     else
                     {
-                        TriggerSolidWallBounce(obs, "💥 KAYAR DUVARA ÇARPTIN (-22 Kütle)! Açıklığın kaydığı yöne geç!");
+                        TriggerSolidWallBounce(obs, "KAYAR DUVARA ÇARPTIN (-15 Kütle)! Açıklığın kaydığı yöne geç!");
                     }
                     break;
                 }
@@ -1979,16 +2223,16 @@ namespace Jelly
                         bool rightOk = Mathf.Abs(rightPieceX) <= gapHalf + 0.18f;
                         if (leftOk && rightOk)
                         {
-                            RegisterCleanGatePass(obs, 40, "✓ MAKAS KAPIDAN GEÇTİN! (+40 Puan)");
+                            RegisterCleanGatePass(obs, 40, "MAKAS KAPIDAN GEÇTİN! (+40 Puan)");
                         }
                         else if (leftOk || rightOk)
                         {
                             SacrificeOneSplitPieceAndContinue(obs, leftOk ? leftPieceX : rightPieceX,
-                                "⚠ MAKAS KAPI BİR PARÇAYI KISTIRDI! Kalan parçayla devam!");
+                                "MAKAS KAPI BİR PARÇAYI KISTIRDI! Kalan parçayla devam!");
                         }
                         else
                         {
-                            TriggerSolidWallBounce(obs, "💥 KAPALI MAKAS DUVARA ÇARPTIN (-22 Kütle)! Açılmasını bekle!");
+                            TriggerSolidWallBounce(obs, "KAPALI MAKAS DUVARA ÇARPTIN (-15 Kütle)! Açılmasını bekle!");
                         }
                         return;
                     }
@@ -1996,11 +2240,11 @@ namespace Jelly
                     float jellyRad = ComputeVisualDiameter(CurrentMass) * 0.40f;
                     if (Mathf.Abs(CurrentLateralOffset) + jellyRad <= gapHalf + 0.28f)
                     {
-                        RegisterCleanGatePass(obs, 40, "✓ AÇILIR MAKAS KAPIDAN GEÇTİN! (+40 Puan)");
+                        RegisterCleanGatePass(obs, 40, "AÇILIR MAKAS KAPIDAN GEÇTİN! (+40 Puan)");
                     }
                     else
                     {
-                        TriggerSolidWallBounce(obs, "💥 MAKAS KAPI KAPALIYKEN ÇARPTIN (-22 Kütle)! Açıldığı an geç!");
+                        TriggerSolidWallBounce(obs, "MAKAS KAPI KAPALIYKEN ÇARPTIN (-15 Kütle)! Açıldığı an geç!");
                     }
                     break;
                 }
@@ -2015,27 +2259,27 @@ namespace Jelly
                         bool rightHit = Mathf.Abs(rightPieceX - headX) < hitRadius;
                         if (!leftHit && !rightHit)
                         {
-                            RegisterCleanGatePass(obs, 40, "✓ SARKAÇTAN BÖLÜNEREK SIYRILDIN! (+40 Puan)");
+                            RegisterCleanGatePass(obs, 40, "SARKAÇTAN BÖLÜNEREK SIYRILDIN! (+40 Puan)");
                         }
                         else if (!leftHit || !rightHit)
                         {
                             SacrificeOneSplitPieceAndContinue(obs, !leftHit ? leftPieceX : rightPieceX,
-                                "⚠ SARKAÇ BİR PARÇAYA ÇARPTI! Sağlam parçayla devam!");
+                                "SARKAÇ BİR PARÇAYA ÇARPTI! Sağlam parçayla devam!");
                         }
                         else
                         {
-                            TriggerSolidWallBounce(obs, "💥 SARKACA ÇARPTIN (-22 Kütle)!");
+                            TriggerSolidWallBounce(obs, "SARKACA ÇARPTIN (-15 Kütle)!");
                         }
                         return;
                     }
 
                     if (Mathf.Abs(CurrentLateralOffset - headX) >= hitRadius)
                     {
-                        RegisterCleanGatePass(obs, 40, "✓ SARKAÇTAN ZAMANLAMAYLA KAÇTIN! (+40 Puan)");
+                        RegisterCleanGatePass(obs, 40, "SARKAÇTAN ZAMANLAMAYLA KAÇTIN! (+40 Puan)");
                     }
                     else
                     {
-                        TriggerSolidWallBounce(obs, "💥 SARKACA ÇARPTIN (-22 Kütle)! Ters yöne kaç veya bölün!");
+                        TriggerSolidWallBounce(obs, "SARKACA ÇARPTIN (-15 Kütle)! Ters yöne kaç veya bölün!");
                     }
                     break;
                 }
@@ -2052,11 +2296,11 @@ namespace Jelly
                         bool hitBar = armDepthBlocking < 0.42f && (Mathf.Abs(leftPieceX) <= armHalfSpan || Mathf.Abs(rightPieceX) <= armHalfSpan);
                         if (!hitBar)
                         {
-                            RegisterCleanGatePass(obs, 45, "✓ DÖNEN ENGELDEN BÖLÜNEREK GEÇTİN! (+45 Puan)");
+                            RegisterCleanGatePass(obs, 45, "DÖNEN ENGELDEN BÖLÜNEREK GEÇTİN! (+45 Puan)");
                         }
                         else
                         {
-                            TriggerSolidWallBounce(obs, "💥 DÖNEN KOLA ÇARPTIN (-22 Kütle)! Kol paralelken geç!");
+                            TriggerSolidWallBounce(obs, "DÖNEN KOLA ÇARPTIN (-15 Kütle)! Kol paralelken geç!");
                         }
                         return;
                     }
@@ -2065,11 +2309,11 @@ namespace Jelly
                     bool hitSweepingArm = armDepthBlocking < 0.42f && Mathf.Abs(CurrentLateralOffset) <= armHalfSpan;
                     if (!hitCenterHub && !hitSweepingArm)
                     {
-                        RegisterCleanGatePass(obs, 45, "✓ DÖNEN ENGELDEN ZAMANLAMAYLA GEÇTİN! (+45 Puan)");
+                        RegisterCleanGatePass(obs, 45, "DÖNEN ENGELDEN ZAMANLAMAYLA GEÇTİN! (+45 Puan)");
                     }
                     else
                     {
-                        TriggerSolidWallBounce(obs, "💥 DÖNEN ENGELE ÇARPTIN (-22 Kütle)! Yanlardan veya kol dönerken geç!");
+                        TriggerSolidWallBounce(obs, "DÖNEN ENGELE ÇARPTIN (-15 Kütle)! Yanlardan veya kol dönerken geç!");
                     }
                     break;
                 }
@@ -2082,27 +2326,27 @@ namespace Jelly
                         bool rightPassed = rightPieceX <= -0.52f;
                         if (leftPassed && rightPassed)
                         {
-                            RegisterCleanGatePass(obs, 30, "✓ İKİ PARÇA DA SOL KORİDORDAN GEÇTİ! (+30 Puan)");
+                            RegisterCleanGatePass(obs, 30, "İKİ PARÇA DA SOL KORİDORDAN GEÇTİ! (+30 Puan)");
                         }
                         else if (leftPassed)
                         {
                             SacrificeOneSplitPieceAndContinue(obs, leftPieceX,
-                                "⚠ SAĞ PARÇA DUVARA ÇARPTI! Sol koridordan geçenle devam (-%50 Kütle)!");
+                                "SAĞ PARÇA DUVARA ÇARPTI! Sol koridordan geçenle devam (-%50 Kütle)!");
                         }
                         else
                         {
-                            TriggerSolidWallBounce(obs, "💥 SAĞ DUVAR KAPALI (-22 Kütle)! Sol koridora kay!");
+                            TriggerSolidWallBounce(obs, "SAĞ DUVAR KAPALI (-15 Kütle)! Sol koridora kay!");
                         }
                         return;
                     }
 
                     if (CurrentLateralOffset <= -0.52f)
                     {
-                        RegisterCleanGatePass(obs, 30, "✓ SOL KORİDORDAN GEÇTİN! (+30 Puan)");
+                        RegisterCleanGatePass(obs, 30, "SOL KORİDORDAN GEÇTİN! (+30 Puan)");
                     }
                     else
                     {
-                        TriggerSolidWallBounce(obs, "💥 SAĞ DUVAR KAPALI (-22 Kütle)! Sol koridora yönel!");
+                        TriggerSolidWallBounce(obs, "SAĞ DUVAR KAPALI (-15 Kütle)! Sol koridora yönel!");
                     }
                     break;
                 }
@@ -2115,70 +2359,104 @@ namespace Jelly
                         bool rightPassed = rightPieceX >= 0.52f;
                         if (leftPassed && rightPassed)
                         {
-                            RegisterCleanGatePass(obs, 30, "✓ İKİ PARÇA DA SAĞ KORİDORDAN GEÇTİ! (+30 Puan)");
+                            RegisterCleanGatePass(obs, 30, "İKİ PARÇA DA SAĞ KORİDORDAN GEÇTİ! (+30 Puan)");
                         }
                         else if (rightPassed)
                         {
                             SacrificeOneSplitPieceAndContinue(obs, rightPieceX,
-                                "⚠ SOL PARÇA DUVARA ÇARPTI! Sağ koridordan geçenle devam (-%50 Kütle)!");
+                                "SOL PARÇA DUVARA ÇARPTI! Sağ koridordan geçenle devam (-%50 Kütle)!");
                         }
                         else
                         {
-                            TriggerSolidWallBounce(obs, "💥 SOL DUVAR KAPALI (-22 Kütle)! Sağ koridora kay!");
+                            TriggerSolidWallBounce(obs, "SOL DUVAR KAPALI (-15 Kütle)! Sağ koridora kay!");
                         }
                         return;
                     }
 
                     if (CurrentLateralOffset >= 0.52f)
                     {
-                        RegisterCleanGatePass(obs, 30, "✓ SAĞ KORİDORDAN GEÇTİN! (+30 Puan)");
+                        RegisterCleanGatePass(obs, 30, "SAĞ KORİDORDAN GEÇTİN! (+30 Puan)");
                     }
                     else
                     {
-                        TriggerSolidWallBounce(obs, "💥 SOL DUVAR KAPALI (-22 Kütle)! Sağ koridora yönel!");
+                        TriggerSolidWallBounce(obs, "SOL DUVAR KAPALI (-15 Kütle)! Sağ koridora yönel!");
                     }
                     break;
                 }
             }
         }
 
-        private void RegisterCleanGatePass(EndlessGateObstacle obs, int basePoints, string bannerMsg)
+        private void RegisterCleanGatePass(EndlessGateObstacle obs, int basePoints, string bannerMsg, bool isPerfectFit = false)
         {
             obs.resolved = true;
             ComboCount++;
-            AddScoreWithCombo(basePoints);
-            _wobbleAmplitude = 0.24f;
-            _wobblePhase = 0f;
 
-            // Squish & Pop squeeze animation on narrow gates & flexible squeeze corridors + FOV pop!
-            if (obs.obstacleType == EndlessObstacleType.SmallCenterHole ||
-                obs.obstacleType == EndlessObstacleType.FlexibleSqueezeGate ||
-                obs.obstacleType == EndlessObstacleType.VerticalCrusherGate ||
-                obs.obstacleType == EndlessObstacleType.SlidingHoleWall)
+            bool morphPerfect = Mathf.Abs(ActiveMorphAxis) >= 0.55f &&
+                                (obs.obstacleType == EndlessObstacleType.SmallCenterHole ||
+                                 obs.obstacleType == EndlessObstacleType.VerticalCrusherGate ||
+                                 obs.obstacleType == EndlessObstacleType.FlexibleSqueezeGate);
+            bool crystalSmash = obs.obstacleType == EndlessObstacleType.HeavySmashWall;
+            bool achievedPerfect = isPerfectFit || morphPerfect || crystalSmash || basePoints >= 50;
+
+            if (achievedPerfect)
             {
-                TriggerDeformerSqueeze(0.42f, 0.30f);
-                _cameraFovPunch = Mathf.Max(_cameraFovPunch, 3.8f);
-                _audio?.PlayGateSqueeze(SoundEnabled, VibrationEnabled, ComboCount);
-            }
-            else if (obs.obstacleType == EndlessObstacleType.HeavySmashWall)
-            {
-                _cameraFovPunch = Mathf.Max(_cameraFovPunch, 5.2f);
-                _cameraShakeTimer = 0.22f;
-                _cameraShakeAmp = 0.16f;
-                _audio?.PlayCrystalSmash(SoundEnabled, VibrationEnabled);
-                SpawnCrystalShatterBurst(obs.transform.position + Vector3.up * 1.1f);
+                PerfectStreak++;
+                MetaSystem.RecordPerfectFit();
+                SlingshotTimer = 0.38f;
+                _hitStopTimer = crystalSmash ? 0.042f : 0.028f;
+                _cameraFovPunch = 4.8f;
+                LastRunDropletsEarned += 3;
+                MetaSystem.AddDroplets(3);
+                if (primaryPlayer != null) _vfx?.PlayPerfectFitBurst(primaryPlayer.transform.position);
+                _audio?.PlayPerfectFitAndSlingshot(SoundEnabled, VibrationEnabled, PerfectStreak);
             }
             else
             {
+                _cameraFovPunch = 2.0f;
+                LastRunDropletsEarned += 1;
+                MetaSystem.AddDroplets(1);
                 _audio?.PlayGateSqueeze(SoundEnabled, VibrationEnabled, ComboCount);
             }
 
+            if (crystalSmash)
+            {
+                _cameraShakeTimer = 0.20f;
+                _cameraShakeAmp = 0.15f;
+                _audio?.PlayCrystalSmash(SoundEnabled, VibrationEnabled);
+                SpawnCrystalShatterBurst(obs.transform.position + Vector3.up * 1.1f);
+            }
+
+            // Ignite 6.0s Rainbow Fever Mode on every 5th clean streak!
+            bool ignitedFeverNow = false;
+            if (!IsFeverActive && ComboCount > 0 && ComboCount % 5 == 0)
+            {
+                FeverTimer = 6.0f;
+                ignitedFeverNow = true;
+                _audio?.PlayFeverIgnite(SoundEnabled, VibrationEnabled);
+                LastRunDropletsEarned += 10;
+                MetaSystem.AddDroplets(10);
+            }
+
+            int finalPoints = IsFeverActive ? basePoints * 2 : (achievedPerfect ? Mathf.RoundToInt(basePoints * 1.35f) : basePoints);
+            AddScoreWithCombo(finalPoints);
+            _wobbleAmplitude = achievedPerfect ? 0.30f : 0.22f;
+            _wobblePhase = 0f;
+
+            TriggerDeformerSqueeze(achievedPerfect ? 0.42f : 0.32f, 0.28f);
             if (primaryPlayer != null)
-                SpawnJellySplash(primaryPlayer.transform.position, new Color(0.25f, 0.98f, 0.65f), 8);
-            int mult = Mathf.Clamp(1 + ComboCount / 2, 1, 5);
-            string popupText = mult > 1 ? $"+{basePoints * mult}  x{mult}!" : $"+{basePoints}";
-            OnFloatingFeedback?.Invoke(popupText, mult > 1 ? new Color(1.00f, 0.82f, 0.16f) : new Color(0.18f, 0.92f, 0.48f));
-            SetBanner(mult > 1 ? $"{bannerMsg} [🔥 x{mult} KOMBO!]" : bannerMsg, 2.2f);
+            {
+                Color fxCol = ignitedFeverNow || achievedPerfect ? new Color(1.00f, 0.86f, 0.22f) : new Color(0.28f, 0.96f, 0.62f);
+                SpawnJellySplash(primaryPlayer.transform.position, fxCol, achievedPerfect ? 12 : 7);
+            }
+
+            string shortPop = ignitedFeverNow
+                ? "FEVER MODU! x3"
+                : (achievedPerfect ? $"PERFECT FIT! +{finalPoints}" : (ComboCount >= 2 ? $"SÜPER! x{ComboCount}" : $"+{finalPoints}"));
+            Color popCol = ignitedFeverNow
+                ? new Color(1.00f, 0.52f, 0.92f)
+                : (achievedPerfect ? new Color(1.00f, 0.88f, 0.24f) : new Color(0.26f, 1.00f, 0.62f));
+            OnFloatingFeedback?.Invoke(shortPop, popCol);
+            SetBanner($"{bannerMsg} (Kombo x{ComboCount})", 1.8f);
         }
 
         private void TriggerDeformerSqueeze(float intensity, float duration)
@@ -2219,7 +2497,7 @@ namespace Jelly
                 _wobblePhase = 0f;
                 if (primaryPlayer != null)
                     SpawnJellySplash(primaryPlayer.transform.position, new Color(0.88f, 0.38f, 1.00f), 10);
-                SetBanner("🛡 KALKAN PARÇAYI KORUDU! Hasar almadan geçtin!", 2.4f);
+                SetBanner("KALKAN PARÇAYI KORUDU! Hasar almadan geçtin!", 2.4f);
                 return;
             }
 
@@ -2238,7 +2516,7 @@ namespace Jelly
 
             if (CurrentMass < 22f)
             {
-                TriggerGameOver("💥 JÖLE ÇOK KÜÇÜLDÜ VE ERİDİ! (Kütle Tükendi)");
+                TriggerGameOver("JÖLE ÇOK KÜÇÜLDÜ VE ERİDİ! (Kütle Tükendi)");
                 return;
             }
             SetBanner(message, 2.8f);
@@ -2255,36 +2533,37 @@ namespace Jelly
                 if (primaryPlayer != null)
                     SpawnJellySplash(primaryPlayer.transform.position, new Color(0.88f, 0.38f, 1.00f), 12);
                 OnFloatingFeedback?.Invoke("KALKAN!", new Color(0.68f, 0.38f, 1.00f));
-                SetBanner("🛡 KALKAN DARBEYİ ENGELLEDİ!", 2.5f);
+                SetBanner("KALKAN DARBEYİ ENGELLEDİ!", 2.5f);
                 return;
             }
 
-            // Solid physical barrier: stop in front of wall, elastic knockback, DO NOT phase through wall!
+            // Forgiving Grazing Squeeze: shed -15 mass, reset combo, and squeeze past the gate so flow NEVER locks!
             ComboCount = 0;
+            PerfectStreak = 0;
             obs.hasBouncedOnce = true;
-            // Keep obs.resolved = false so player MUST align, morph, shrink, or split to pass!
-            CurrentDistance = Mathf.Min(CurrentDistance, obs.trackZ - 0.55f);
-            _bounceCooldown = 0.32f;
-            _hitStopTimer = 0.04f;
-            _wobbleAmplitude = 0.48f;
+            obs.resolved = true;
+            _bounceCooldown = 0.14f;
+            _grazeFaceTimer = 0.45f;
+            _hitStopTimer = 0.032f;
+            _wobbleAmplitude = 0.44f;
             _wobblePhase = 0f;
-            _cameraShakeTimer = 0.22f;
-            _cameraShakeAmp = 0.20f;
+            _cameraShakeTimer = 0.18f;
+            _cameraShakeAmp = 0.16f;
             _audio?.PlayWallThud(SoundEnabled, VibrationEnabled);
             TriggerDeformerWallImpact();
-            CurrentMass -= 20f;
-            OnFloatingFeedback?.Invoke("ÇARPTIN! -20", new Color(1.00f, 0.22f, 0.30f));
+            CurrentMass -= 15f;
+            OnFloatingFeedback?.Invoke("SIYRILDIN! -15", new Color(1.00f, 0.32f, 0.38f));
 
             if (primaryPlayer != null)
                 SpawnJellySplash(primaryPlayer.transform.position, _lastAppliedJellyTint.a > 0f ? _lastAppliedJellyTint : new Color(1.00f, 0.35f, 0.21f), 14);
 
-            if (CurrentMass < 22f)
+            if (CurrentMass < 20f)
             {
-                TriggerGameOver("💥 DUVARA ÇARPTIN — JÖLE TÜKENDİ!");
+                TriggerGameOver("JÖLE TÜKENDİ — TEKRAR DENE!");
                 return;
             }
 
-            SetBanner(reason, 2.2f);
+            SetBanner(reason, 2.0f);
         }
 
         private void TriggerGameOver(string reason)
@@ -2628,6 +2907,31 @@ namespace Jelly
             CreateWallBlock(gateGo, "PostR", new Vector3(+2.9f, 1.2f, 0f), new Vector3(0.5f, 2.4f, 0.5f), null, reqCol);
             CreateWallBlock(gateGo, "TopBar", new Vector3(0f, 2.4f, 0f), new Vector3(6.3f, 0.4f, 0.55f), null, reqCol);
             CreateWallBlock(gateGo, "EnergyField", new Vector3(0f, 1.15f, 0f), new Vector3(5.3f, 2.1f, 0.15f), null, new Color(reqCol.r, reqCol.g, reqCol.b, 0.55f));
+
+            if (ColorblindMode)
+            {
+                float[] laneXs = { -1.9f, 0f, +1.9f };
+                EvaluateRoadCurve(node.dyePadZ, out Vector3 dCenter, out Quaternion dRot, out Vector3 dRight);
+                for (int cIdx = 0; cIdx < 3; cIdx++)
+                {
+                    SpawnColorblindShapeMarker(chunk.transform, cIdx, dCenter + dRight * laneXs[cIdx] + Vector3.up * 0.65f, dRot, 0.42f);
+                }
+                SpawnColorblindShapeMarker(gateGo, node.requiredColorIndex, new Vector3(0f, 2.95f, 0f), Quaternion.identity, 0.62f);
+            }
+        }
+
+
+        private static void SpawnColorblindShapeMarker(Transform parent, int shapeIdx, Vector3 pos, Quaternion rot, float scale)
+        {
+            PrimitiveType pt = shapeIdx == 0 ? PrimitiveType.Sphere : (shapeIdx == 1 ? PrimitiveType.Cube : PrimitiveType.Cylinder);
+            var sym = GameObject.CreatePrimitive(pt);
+            sym.name = $"ColorblindMarker_{shapeIdx}";
+            DestroyCollider(sym);
+            sym.transform.SetParent(parent, false);
+            sym.transform.localPosition = pos;
+            sym.transform.localRotation = shapeIdx == 1 ? rot * Quaternion.Euler(0f, 0f, 45f) : rot;
+            sym.transform.localScale = shapeIdx == 2 ? new Vector3(scale * 0.7f, scale * 0.85f, scale * 0.7f) : Vector3.one * scale;
+            LevelLoader.ApplyMaterialOrColor(sym, null, Color.white);
         }
 
         private void BuildLevelFinaleModule(float zStart, float zEnd, BiomePalette biome, int finaleChunkIdx)
@@ -2644,8 +2948,8 @@ namespace Jelly
 
             for (int k = 0; k < 2; k++)
             {
-                float wz = zStart + 4.5f + k * 6.0f;
-                bool isFinal = (k == 1);
+                float wz = zStart + 4.2f + k * 5.8f;
+                bool isGrandFinalSlicer = (finaleChunkIdx >= 1 && k == 1);
 
                 var nodeGo = new GameObject($"FinaleMultiplierWall_x{mults[k]}");
                 nodeGo.transform.SetParent(chunk.transform, false);
@@ -2659,12 +2963,37 @@ namespace Jelly
                 node.wallZ = wz;
                 node.multiplierValue = mults[k];
                 node.requiredMassToBreak = reqMasses[k];
-                node.isFinalGoalLine = isFinal;
+                node.isFinalGoalLine = isGrandFinalSlicer;
 
-                CreateWallBlock(nodeGo.transform, "PillarL", new Vector3(-2.85f, 1.3f, 0f), new Vector3(0.6f, 2.6f, 0.55f), null, new Color(0.34f, 0.24f, 0.72f));
-                CreateWallBlock(nodeGo.transform, "PillarR", new Vector3(+2.85f, 1.3f, 0f), new Vector3(0.6f, 2.6f, 0.55f), null, new Color(0.34f, 0.24f, 0.72f));
-                var breakable = CreateWallBlock(nodeGo.transform, $"Wall_x{mults[k]}", new Vector3(0f, 1.15f, 0f), new Vector3(5.1f, 2.2f, 0.38f), null, wallCols[k]);
-                node.breakableWallVisual = breakable.transform;
+                CreateWallBlock(nodeGo.transform, "PillarL", new Vector3(-2.75f, 1.35f, 0f), new Vector3(0.52f, 2.7f, 0.52f), null, new Color(0.95f, 0.97f, 1.00f));
+                CreateWallBlock(nodeGo.transform, "PillarR", new Vector3(+2.75f, 1.35f, 0f), new Vector3(0.52f, 2.7f, 0.52f), null, new Color(0.95f, 0.97f, 1.00f));
+
+                if (isGrandFinalSlicer)
+                {
+                    var slicerHolder = new GameObject("AsmrWireSlicerGrid").transform;
+                    slicerHolder.SetParent(nodeGo.transform, false);
+                    CreateWallBlock(slicerHolder, "TopHeader", new Vector3(0f, 2.55f, 0f), new Vector3(5.8f, 0.36f, 0.46f), null, new Color(1.00f, 0.82f, 0.18f));
+                    for (int gx = -4; gx <= 4; gx++)
+                    {
+                        CreateWallBlock(slicerHolder, $"WireV_{gx}", new Vector3(gx * 0.52f, 1.25f, 0f), new Vector3(0.045f, 2.35f, 0.06f), null, Color.white);
+                    }
+                    for (int gy = 1; gy <= 4; gy++)
+                    {
+                        CreateWallBlock(slicerHolder, $"WireH_{gy}", new Vector3(0f, gy * 0.48f, 0f), new Vector3(4.9f, 0.045f, 0.06f), null, Color.white);
+                    }
+                    node.breakableWallVisual = slicerHolder;
+                }
+                else
+                {
+                    var breakable = CreateWallBlock(nodeGo.transform, $"Wall_x{mults[k]}", new Vector3(0f, 1.12f, 0f), new Vector3(4.9f, 2.15f, 0.28f), null, wallCols[k]);
+                    int pips = finaleChunkIdx * 2 + k + 1;
+                    for (int p = 0; p < pips; p++)
+                    {
+                        float px = (p - (pips - 1) * 0.5f) * 0.56f;
+                        CreateWallBlock(breakable.transform, $"TierCrown_{p}", new Vector3(px / 4.9f, 0.62f, -0.35f), new Vector3(0.08f, 0.16f, 0.6f), null, Color.white);
+                    }
+                    node.breakableWallVisual = breakable.transform;
+                }
                 _activeSegmentNodes.Add(node);
             }
         }
@@ -2677,20 +3006,123 @@ namespace Jelly
             chunkGo.transform.rotation = Quaternion.identity;
 
             float halfRoad = roadWidth * 0.5f;
-            float curbWidth = 0.28f;
-            float barrierHeight = 0.62f;
-            float roadThickness = 0.45f;
 
-            // Seamless single-piece warm water-slide surface (no busy bathroom tile grid or center dashed line!)
+            // Single-piece molded U-channel water slide with smooth curved inner fillets & rounded lips (zero seam!)
             Color slideCol = customRoadColor ?? biome.RoadSurfaceColor;
-            CreateSubRibbonObject(chunkGo.transform, "RoadSurfaceMesh", zStart, zEnd, steps, -halfRoad, +halfRoad, -roadThickness, 0f, yOffset, slideCol);
-
-            // Smooth rounded water-slide curved side walls matching the track surface
-            Color lipCol = Color.Lerp(slideCol, biome.CurbColor, 0.55f);
-            CreateExtrudedTubeObject(chunkGo.transform, "LeftBumperTube", zStart, zEnd, steps, -halfRoad - 0.12f, yOffset + 0.24f, 0.32f, lipCol);
-            CreateExtrudedTubeObject(chunkGo.transform, "RightBumperTube", zStart, zEnd, steps, +halfRoad + 0.12f, yOffset + 0.24f, 0.32f, lipCol);
+            CreateSeamlessWaterSlideChunk(chunkGo.transform, "RoadSurfaceMesh", zStart, zEnd, steps, halfRoad, yOffset, slideCol);
 
             return chunkGo;
+        }
+
+        private GameObject CreateSeamlessWaterSlideChunk(Transform parent, string name, float zStart, float zEnd, int steps, float halfRoad, float yOffset, Color color)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var mf = go.AddComponent<MeshFilter>();
+            var mr = go.AddComponent<MeshRenderer>();
+
+            steps = Mathf.Max(steps, 28);
+            // Smooth 16-point molded U-channel cross-section with exact analytical normals (zero wavy/pinched shading!)
+            float hw = halfRoad;
+            float lipH = 0.42f;
+            float rimW = 0.34f;
+            float botY = -0.45f;
+            Vector2[] profile = new Vector2[]
+            {
+                new Vector2(-hw - rimW, botY),
+                new Vector2(-hw - rimW, lipH * 0.55f),
+                new Vector2(-hw - rimW * 0.85f, lipH * 0.88f),
+                new Vector2(-hw - rimW * 0.45f, lipH),
+                new Vector2(-hw - rimW * 0.06f, lipH * 0.88f),
+                new Vector2(-hw + 0.08f, lipH * 0.45f),
+                new Vector2(-hw + 0.24f, 0.09f),
+                new Vector2(-hw + 0.48f, 0.0f),
+                new Vector2(+hw - 0.48f, 0.0f),
+                new Vector2(+hw - 0.24f, 0.09f),
+                new Vector2(+hw - 0.08f, lipH * 0.45f),
+                new Vector2(+hw + rimW * 0.06f, lipH * 0.88f),
+                new Vector2(+hw + rimW * 0.45f, lipH),
+                new Vector2(+hw + rimW * 0.85f, lipH * 0.88f),
+                new Vector2(+hw + rimW, lipH * 0.55f),
+                new Vector2(+hw + rimW, botY)
+            };
+
+            // Precompute exact 2D profile normals perpendicular to the cross-section curve
+            int pCount = profile.Length;
+            var profNorms = new Vector2[pCount];
+            for (int p = 0; p < pCount; p++)
+            {
+                Vector2 tangent = (p == 0)
+                    ? (profile[1] - profile[0])
+                    : (p == pCount - 1 ? (profile[p] - profile[p - 1]) : (profile[p + 1] - profile[p - 1]));
+                // Left-hand upward/outward normal for left->right profile
+                profNorms[p] = new Vector2(-tangent.y, tangent.x).normalized;
+            }
+
+            int rings = steps + 1;
+            var verts = new Vector3[rings * pCount];
+            var norms = new Vector3[rings * pCount];
+            var uvs = new Vector2[rings * pCount];
+            var tris = new int[steps * (pCount - 1) * 6];
+
+            for (int i = 0; i < rings; i++)
+            {
+                float tZ = i / (float)steps;
+                float z = Mathf.Lerp(zStart, zEnd, tZ);
+                EvaluateRoadCurve(z, out Vector3 cPos, out Quaternion cRot, out Vector3 cRight);
+                Vector3 cUp = cRot * Vector3.up;
+
+                for (int p = 0; p < pCount; p++)
+                {
+                    Vector2 pt = profile[p];
+                    Vector2 pn = profNorms[p];
+                    int idx = i * pCount + p;
+                    verts[idx] = cPos + cRight * pt.x + cUp * (pt.y + yOffset);
+                    norms[idx] = (cRight * pn.x + cUp * pn.y).normalized;
+                    uvs[idx] = new Vector2(p / (float)(pCount - 1), tZ * 2.0f);
+                }
+            }
+
+            int ti = 0;
+            for (int i = 0; i < steps; i++)
+            {
+                int r0 = i * pCount;
+                int r1 = (i + 1) * pCount;
+                for (int p = 0; p < pCount - 1; p++)
+                {
+                    int a = r0 + p;
+                    int b = r0 + p + 1;
+                    int c = r1 + p + 1;
+                    int d = r1 + p;
+                    tris[ti++] = a; tris[ti++] = d; tris[ti++] = b;
+                    tris[ti++] = b; tris[ti++] = d; tris[ti++] = c;
+                }
+            }
+
+            var mesh = new Mesh { name = "SeamlessWaterSlideUChannel" };
+            mesh.vertices = verts;
+            mesh.normals = norms;
+            mesh.uv = uvs;
+            mesh.triangles = tris;
+            mesh.RecalculateBounds();
+            mf.sharedMesh = mesh;
+
+            if (!_cachedRoadGridMats.TryGetValue(color, out Material mat) || mat == null)
+            {
+                Shader slideSh = Resources.Load<Shader>("Shaders/WaterSlideRoad") ?? Shader.Find("ProjectJelly/WaterSlideRoad");
+                mat = slideSh != null
+                    ? new Material(slideSh) { name = "WaterSlideUChannelMat" }
+                    : new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "RoadFallbackMat" };
+                var slideTex = GetOrCreateRoadGridTexture();
+                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
+                if (mat.HasProperty("_ShadowColor")) mat.SetColor("_ShadowColor", Color.Lerp(color * 0.56f, new Color(0.64f, 0.42f, 0.26f), 0.55f));
+                if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", slideTex);
+                if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.58f);
+                if (mat.HasProperty("_SpecIntensity")) mat.SetFloat("_SpecIntensity", 0.34f);
+                _cachedRoadGridMats[color] = mat;
+            }
+            mr.sharedMaterial = mat;
+            return go;
         }
 
         // =====================================================================
@@ -2716,73 +3148,33 @@ namespace Jelly
                 new Color(0.98f, 0.66f, 0.86f), // Pastel Pink Jelly
                 new Color(1.00f, 0.78f, 0.58f)  // Pastel Peach Jelly
             };
-            int farCount = Mathf.CeilToInt(totalTrackLen / 22f) + 4;
+            int farCount = Mathf.CeilToInt(totalTrackLen / 28f) + 5;
             for (int i = 0; i < farCount; i++)
             {
-                float z = i * 22f + 16f;
+                float z = i * 28f + 26f;
                 float side = (i % 2 == 0) ? -1f : 1f;
-                float x = side * (16f + (i % 3) * 5.5f);
+                // Keep islands cleanly framed in left/right open ocean pockets (zero tangent overlap behind arches!)
+                float x = side * (18.5f + (i % 2) * 5.5f);
 
-                // Concept A Tropical Palm Island rising gently from the turquoise pool (replaces abstract cylinder towers)
-                var islRoot = new GameObject($"TropicalPalmIsland_{i}").transform;
-                islRoot.SetParent(_parallaxFarRoot, false);
-                islRoot.localPosition = new Vector3(x, -1.30f, z);
-                islRoot.localRotation = Quaternion.Euler(0f, i * 47f, 0f);
-
-                var foam = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                DestroyCollider(foam);
-                foam.transform.SetParent(islRoot, false);
-                foam.transform.localPosition = new Vector3(0f, 0.04f, 0f);
-                foam.transform.localScale = new Vector3(7.4f, 0.06f, 7.4f);
-                LevelLoader.ApplyMaterialOrColor(foam, null, new Color(0.84f, 0.96f, 1.00f));
-
-                var sand = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                DestroyCollider(sand);
-                sand.transform.SetParent(islRoot, false);
-                sand.transform.localPosition = new Vector3(0f, 0.35f, 0f);
-                sand.transform.localScale = new Vector3(6.4f, 1.85f, 6.4f);
-                LevelLoader.ApplyMaterialOrColor(sand, null, new Color(0.96f, 0.84f, 0.62f));
-
-                var grass = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                DestroyCollider(grass);
-                grass.transform.SetParent(islRoot, false);
-                grass.transform.localPosition = new Vector3(0f, 0.85f, 0f);
-                grass.transform.localScale = new Vector3(4.5f, 1.15f, 4.5f);
-                LevelLoader.ApplyMaterialOrColor(grass, null, new Color(0.36f, 0.80f, 0.44f));
-
-                int palmCount = (i % 2 == 0) ? 2 : 1;
-                for (int pt = 0; pt < palmCount; pt++)
+                GameObject blenderIsl = BlenderKitModelSpawner.InstantiateEnvKitGroup("Env_PalmIsland", _parallaxFarRoot);
+                if (blenderIsl != null)
                 {
-                    var palm = new GameObject($"PalmTree_{pt}").transform;
-                    palm.SetParent(islRoot, false);
-                    palm.localPosition = new Vector3(pt == 0 ? -0.7f : 1.0f, 1.15f, pt == 0 ? 0.2f : -0.5f);
-                    float lean = pt == 0 ? -14f : 18f;
-                    palm.localRotation = Quaternion.Euler(lean * 0.4f, pt * 110f, lean);
-                    float scaleH = pt == 0 ? 1.0f : 0.78f;
-
-                    for (int seg = 0; seg < 3; seg++)
-                    {
-                        var tr = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                        DestroyCollider(tr);
-                        tr.transform.SetParent(palm, false);
-                        tr.transform.localPosition = new Vector3(seg * 0.14f, (0.55f + seg * 1.05f) * scaleH, 0f);
-                        tr.transform.localRotation = Quaternion.Euler(0f, 0f, -seg * 6f);
-                        tr.transform.localScale = new Vector3(0.42f - seg * 0.06f, 0.62f * scaleH, 0.42f - seg * 0.06f);
-                        LevelLoader.ApplyMaterialOrColor(tr, null, new Color(0.68f, 0.44f, 0.24f));
-                    }
-
-                    Vector3 crownPos = new Vector3(0.36f, 3.25f * scaleH, 0f);
-                    for (int f = 0; f < 6; f++)
-                    {
-                        var frond = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                        DestroyCollider(frond);
-                        frond.transform.SetParent(palm, false);
-                        float ang = f * 60f * Mathf.Deg2Rad;
-                        frond.transform.localPosition = crownPos + new Vector3(Mathf.Cos(ang) * 1.15f, 0.05f, Mathf.Sin(ang) * 1.15f);
-                        frond.transform.localRotation = Quaternion.Euler(22f * Mathf.Sin(ang), -f * 60f, -22f * Mathf.Cos(ang));
-                        frond.transform.localScale = new Vector3(2.4f * scaleH, 0.26f, 0.85f * scaleH);
-                        LevelLoader.ApplyMaterialOrColor(frond, null, new Color(0.24f, 0.72f, 0.34f));
-                    }
+                    blenderIsl.name = $"TropicalPalmIsland_{i}";
+                    blenderIsl.transform.localPosition = new Vector3(x, -1.28f, z);
+                    blenderIsl.transform.localRotation = Quaternion.Euler(0f, i * 35f, 0f);
+                    float s = (i % 2 == 0) ? 1.55f : 1.25f;
+                    blenderIsl.transform.localScale = Vector3.one * s;
+                }
+                else
+                {
+                    var islRoot = new GameObject($"TropicalPalmIsland_{i}").transform;
+                    islRoot.SetParent(_parallaxFarRoot, false);
+                    islRoot.localPosition = new Vector3(x, -1.30f, z);
+                    var sand = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                    DestroyCollider(sand);
+                    sand.transform.SetParent(islRoot, false);
+                    sand.transform.localScale = new Vector3(6.4f, 1.85f, 6.4f);
+                    LevelLoader.ApplyMaterialOrColor(sand, null, new Color(0.96f, 0.84f, 0.62f));
                 }
 
                 if (i % 2 == 0)
@@ -2791,36 +3183,29 @@ namespace Jelly
                     DestroyCollider(mtn);
                     mtn.name = $"DistantMountain_{i}";
                     mtn.transform.SetParent(_parallaxFarRoot, false);
-                    mtn.transform.localPosition = new Vector3(side * 34f, -2.0f, z + 18f);
-                    mtn.transform.localScale = new Vector3(18f, 11f, 14f);
-                    LevelLoader.ApplyMaterialOrColor(mtn, null, Color.Lerp(biome.SkyColor, new Color(0.54f, 0.74f, 0.88f), 0.55f));
+                    mtn.transform.localPosition = new Vector3(side * 36f, -2.2f, z + 22f);
+                    mtn.transform.localScale = new Vector3(20f, 11f, 14f);
+                    LevelLoader.ApplyMaterialOrColor(mtn, null, Color.Lerp(biome.SkyColor, new Color(0.56f, 0.78f, 0.90f), 0.58f));
                 }
 
-                // Big puffy white cartoon cloud clusters well above the horizon towers!
-                var farCloud = new GameObject($"FarCloud_{i}").transform;
-                farCloud.SetParent(_parallaxFarRoot, false);
-                farCloud.localPosition = new Vector3(-side * (16f + (i % 2) * 8f), 12.8f + (i % 3) * 2.8f, z + 10f);
-                Vector3[] puffOffsets = new[]
+                // Keep clouds wide & facing camera (rotY = 0), positioned cleanly in mid-sky (never behind top HUD!)
+                GameObject blenderCloud = BlenderKitModelSpawner.InstantiateEnvKitGroup("Env_StylizedCloud", _parallaxFarRoot);
+                if (blenderCloud != null)
                 {
-                    Vector3.zero,
-                    new Vector3(2.8f, -0.5f, 0.3f),
-                    new Vector3(-2.7f, -0.6f, -0.2f),
-                    new Vector3(0.8f, 1.2f, 0f)
-                };
-                Vector3[] puffScales = new[]
+                    blenderCloud.name = $"FarCloud_{i}";
+                    blenderCloud.transform.localPosition = new Vector3(-side * (19f + (i % 2) * 7f), 7.8f + (i % 2) * 1.8f, z + 18f);
+                    blenderCloud.transform.localRotation = Quaternion.identity;
+                    blenderCloud.transform.localScale = new Vector3(2.4f, 1.65f, 1.6f);
+                }
+                else
                 {
-                    new Vector3(6.4f, 3.8f, 4.2f),
-                    new Vector3(4.8f, 3.0f, 3.6f),
-                    new Vector3(4.6f, 2.8f, 3.4f),
-                    new Vector3(4.2f, 3.2f, 3.4f)
-                };
-                for (int p = 0; p < puffOffsets.Length; p++)
-                {
+                    var farCloud = new GameObject($"FarCloud_{i}").transform;
+                    farCloud.SetParent(_parallaxFarRoot, false);
+                    farCloud.localPosition = new Vector3(-side * (16f + (i % 2) * 8f), 11.5f + (i % 3) * 2.4f, z + 10f);
                     var puff = GameObject.CreatePrimitive(PrimitiveType.Sphere);
                     DestroyCollider(puff);
                     puff.transform.SetParent(farCloud, false);
-                    puff.transform.localPosition = puffOffsets[p];
-                    puff.transform.localScale = puffScales[p];
+                    puff.transform.localScale = new Vector3(6.4f, 3.8f, 4.2f);
                     LevelLoader.ApplyMaterialOrColor(puff, null, Color.white);
                 }
             }
@@ -2908,8 +3293,9 @@ namespace Jelly
                 var isl = _floatingIslands[i];
                 if (isl == null) continue;
                 Vector3 p = isl.localPosition;
-                float bob = Mathf.Sin(t * 1.4f + i * 0.9f) * 0.22f * dt;
-                isl.localPosition = new Vector3(p.x, p.y + bob, p.z);
+                float baseH = (i % 3 == 0) ? -0.47f : -1.20f;
+                float bob = Mathf.Sin(t * 1.6f + i * 0.9f) * 0.16f;
+                isl.localPosition = new Vector3(p.x, baseH + bob, p.z);
             }
         }
 
@@ -3025,9 +3411,9 @@ namespace Jelly
 
             if (_waterOceanMat != null && _waterOceanMat.HasProperty("_ShallowColor"))
             {
-                Color shallow = Color.Lerp(new Color(0.04f, 0.56f, 0.72f), biome.SkyColor * 0.75f, 0.18f);
-                Color deep = Color.Lerp(new Color(0.02f, 0.30f, 0.48f), biome.SkyColor * 0.42f, 0.18f);
-                Color horizon = Color.Lerp(biome.SkyColor, Color.white, 0.35f);
+                Color shallow = Color.Lerp(new Color(0.04f, 0.48f, 0.62f), biome.SkyColor * 0.62f, 0.14f);
+                Color deep = Color.Lerp(new Color(0.01f, 0.24f, 0.38f), biome.SkyColor * 0.34f, 0.14f);
+                Color horizon = Color.Lerp(biome.SkyColor, Color.white, 0.32f);
                 _waterOceanMat.SetColor("_ShallowColor", shallow);
                 _waterOceanMat.SetColor("_DeepColor", deep);
                 _waterOceanMat.SetColor("_HorizonColor", horizon);
@@ -3047,16 +3433,18 @@ namespace Jelly
                 wrapMode = TextureWrapMode.Repeat,
                 filterMode = FilterMode.Bilinear
             };
-            // Clean smooth warm water-slide surface with soft concave edge shading (zero tile grid lines)
+            // Subtle concave inner-corner AO shading along the molded U-channel fillets (u ~ 0.36 & 0.64)
             Color32[] pixels = new Color32[size * size];
             for (int y = 0; y < size; y++)
             {
                 for (int x = 0; x < size; x++)
                 {
                     float u = x / (float)size;
-                    float edgeDist = Mathf.Abs(u - 0.5f) * 2f;
-                    float shade = Mathf.Lerp(1.0f, 0.90f, Mathf.SmoothStep(0.35f, 0.58f, edgeDist));
-                    byte v = (byte)Mathf.Clamp(Mathf.RoundToInt(shade * 255f), 215, 255);
+                    float grooveL = Mathf.Exp(-Mathf.Pow((u - 0.36f) * 14f, 2f)) * 0.10f;
+                    float grooveR = Mathf.Exp(-Mathf.Pow((u - 0.64f) * 14f, 2f)) * 0.10f;
+                    float centerGlow = Mathf.Exp(-Mathf.Pow((u - 0.50f) * 4.5f, 2f)) * 0.04f;
+                    float shade = Mathf.Clamp(0.96f + centerGlow - grooveL - grooveR, 0.82f, 1.0f);
+                    byte v = (byte)Mathf.RoundToInt(shade * 255f);
                     pixels[y * size + x] = new Color32(v, v, v, 255);
                 }
             }
@@ -3079,17 +3467,20 @@ namespace Jelly
             {
                 if (!_cachedRoadGridMats.TryGetValue(color, out Material mat) || mat == null)
                 {
-                    mat = new Material(mr.sharedMaterial) { name = "RoadGridMat" };
+                    Shader slideSh = Resources.Load<Shader>("Shaders/WaterSlideRoad") ?? Shader.Find("ProjectJelly/WaterSlideRoad");
+                    mat = slideSh != null
+                        ? new Material(slideSh) { name = "WaterSlideRoadMat" }
+                        : new Material(mr.sharedMaterial) { name = "RoadGridMat" };
                     var gridTex = GetOrCreateRoadGridTexture();
-                    mat.mainTexture = gridTex;
-                    mat.mainTextureScale = new Vector2(1f, 1.5f);
+                    if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
+                    if (mat.HasProperty("_ShadowColor")) mat.SetColor("_ShadowColor", Color.Lerp(color * 0.56f, new Color(0.64f, 0.42f, 0.26f), 0.55f));
                     if (mat.HasProperty("_BaseMap"))
                     {
                         mat.SetTexture("_BaseMap", gridTex);
                         mat.SetTextureScale("_BaseMap", new Vector2(1f, 1.5f));
                     }
-                    if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.32f);
-                    if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0.0f);
+                    if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.56f);
+                    if (mat.HasProperty("_SpecIntensity")) mat.SetFloat("_SpecIntensity", 0.30f);
                     _cachedRoadGridMats[color] = mat;
                 }
                 mr.sharedMaterial = mat;
@@ -3145,9 +3536,14 @@ namespace Jelly
             LevelLoader.ApplyMaterialOrColor(go, null, color);
             if (mr.sharedMaterial != null)
             {
-                var tubeMat = new Material(mr.sharedMaterial) { name = "BumperTubeGlossMat" };
-                if (tubeMat.HasProperty("_Smoothness")) tubeMat.SetFloat("_Smoothness", 0.72f);
-                if (tubeMat.HasProperty("_Metallic")) tubeMat.SetFloat("_Metallic", 0.0f);
+                Shader slideSh = Resources.Load<Shader>("Shaders/WaterSlideRoad") ?? Shader.Find("ProjectJelly/WaterSlideRoad");
+                var tubeMat = slideSh != null
+                    ? new Material(slideSh) { name = "WaterSlideLipMat" }
+                    : new Material(mr.sharedMaterial) { name = "BumperTubeGlossMat" };
+                if (tubeMat.HasProperty("_BaseColor")) tubeMat.SetColor("_BaseColor", color);
+                if (tubeMat.HasProperty("_ShadowColor")) tubeMat.SetColor("_ShadowColor", Color.Lerp(color * 0.54f, new Color(0.62f, 0.40f, 0.24f), 0.55f));
+                if (tubeMat.HasProperty("_Smoothness")) tubeMat.SetFloat("_Smoothness", 0.62f);
+                if (tubeMat.HasProperty("_SpecIntensity")) tubeMat.SetFloat("_SpecIntensity", 0.36f);
                 mr.sharedMaterial = tubeMat;
             }
 
@@ -3304,9 +3700,7 @@ namespace Jelly
 
                 case EndlessObstacleType.TwinSplitTunnels:
                 case EndlessObstacleType.MovingTwinTunnels:
-                    SpawnPickupOnRoad(gateZ - 6.8f, -1.2f, EndlessPickupType.Split, 0f);
                     SpawnPickupOnRoad(gateZ - 6.8f, 0f, EndlessPickupType.Split, 0f);
-                    SpawnPickupOnRoad(gateZ - 6.8f, +1.2f, EndlessPickupType.Split, 0f);
                     BuildCutoutGate(gateZ, gateType, multiHoleVariant);
                     SpawnPickupOnRoad(gateZ + 2.6f, 0f, EndlessPickupType.Merge, 0f);
                     break;
@@ -3420,6 +3814,22 @@ namespace Jelly
                     BlenderKitModelSpawner.ApplySoftShadowDiscMaterial(pShadow, shCol);
                     _spawnedChunks.Add(pShadow);
                 }
+                if (ColorblindMode && (type == EndlessPickupType.Grow || type == EndlessPickupType.Shrink))
+                {
+                    Color cbCol = type == EndlessPickupType.Grow
+                        ? new Color(0.06f, 0.56f, 1.00f, 0.88f)
+                        : new Color(1.00f, 0.58f, 0.04f, 0.88f);
+                    var rends = blenderPickup.GetComponentsInChildren<Renderer>(true);
+                    for (int r = 0; r < rends.Length; r++)
+                    {
+                        if (rends[r] != null && rends[r].gameObject.name.IndexOf("Body", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            var instMat = new Material(rends[r].sharedMaterial);
+                            if (instMat.HasProperty("_BaseColor")) instMat.SetColor("_BaseColor", cbCol);
+                            rends[r].sharedMaterial = instMat;
+                        }
+                    }
+                }
                 _spawnedChunks.Add(blenderPickup);
                 _activePickups.Add(bItem);
                 return;
@@ -3500,7 +3910,7 @@ namespace Jelly
                     CreateWallBlock(go.transform, "MagnetLegR", new Vector3(+0.36f, 1.2f, 0f), new Vector3(0.28f, 2.2f, 1.0f), null, new Color(0.22f, 0.62f, 1.00f));
                     break;
 
-                case EndlessPickupType.StarScore: // Puan Yıldızı (⭐ +500)
+                case EndlessPickupType.StarScore: // Puan Yıldızı (+500)
                     go = GameObject.CreatePrimitive(PrimitiveType.Cube);
                     go.name = "Pickup_Star (⭐)";
                     go.transform.localScale = new Vector3(0.72f, 0.72f, 0.28f);
@@ -3889,21 +4299,30 @@ namespace Jelly
             else DestroyImmediate(c);
         }
 
+        private float ComputePortraitAdaptiveFov()
+        {
+            float aspect = mainCamera != null ? mainCamera.aspect : (Screen.height > 0 ? (float)Screen.width / Screen.height : 0.56f);
+            // Narrow 9:20 portrait phones need slightly wider vertical FOV so full 5m slide & jelly NEVER clip off-screen!
+            float narrowBoost = Mathf.Lerp(9.5f, 0f, Mathf.InverseLerp(0.44f, 0.62f, aspect));
+            return BaseCameraFov + narrowBoost;
+        }
+
         private void UpdateCameraImmediate()
         {
             if (mainCamera == null) mainCamera = Camera.main;
             if (mainCamera == null) return;
 
             EvaluateRoadCurve(CurrentDistance, out Vector3 roadCenter, out _, out Vector3 roadRight);
-            EvaluateRoadCurve(CurrentDistance + 14.5f, out Vector3 lookAheadPt, out _, out _);
+            EvaluateRoadCurve(CurrentDistance + 10.2f, out Vector3 lookAheadPt, out _, out _);
 
             float elev = _deckBaseY + _airborneY * 0.45f;
             Vector3 horizForward = new Vector3(lookAheadPt.x - roadCenter.x, 0f, lookAheadPt.z - roadCenter.z).normalized;
-            // Lower, cinematic 3/4 runner camera showcasing curving water slide & tropical horizon (matches Concept A)
-            Vector3 camPos = roadCenter - horizForward * 5.2f + Vector3.up * (3.45f + elev) + roadRight * (CurrentLateralOffset * 0.28f);
+            // Portrait-safe 3/4 runner framing: follows 72% of lateral movement and keeps jelly comfortably above bottom bezel!
+            Vector3 camPos = roadCenter - horizForward * 6.35f + Vector3.up * (3.85f + elev) + roadRight * (CurrentLateralOffset * 0.72f);
+            Vector3 lookTarget = lookAheadPt + roadRight * (CurrentLateralOffset * 0.42f) + Vector3.up * (elev + 0.25f);
             mainCamera.transform.position = camPos;
-            mainCamera.transform.rotation = Quaternion.LookRotation((lookAheadPt + Vector3.up * (elev + 0.45f)) - camPos, Vector3.up);
-            mainCamera.fieldOfView = BaseCameraFov;
+            mainCamera.transform.rotation = Quaternion.LookRotation(lookTarget - camPos, Vector3.up);
+            mainCamera.fieldOfView = ComputePortraitAdaptiveFov();
         }
 
         private void UpdateCameraSmooth(float dt)
@@ -3911,11 +4330,11 @@ namespace Jelly
             if (mainCamera == null) return;
 
             EvaluateRoadCurve(CurrentDistance, out Vector3 roadCenter, out _, out Vector3 roadRight);
-            EvaluateRoadCurve(CurrentDistance + 14.5f, out Vector3 lookAheadPt, out _, out _);
+            EvaluateRoadCurve(CurrentDistance + 10.2f, out Vector3 lookAheadPt, out _, out _);
 
             float elev = _deckBaseY + _airborneY * 0.45f;
             Vector3 horizForward = new Vector3(lookAheadPt.x - roadCenter.x, 0f, lookAheadPt.z - roadCenter.z).normalized;
-            Vector3 desiredPos = roadCenter - horizForward * 5.2f + Vector3.up * (3.45f + elev) + roadRight * (CurrentLateralOffset * 0.28f);
+            Vector3 desiredPos = roadCenter - horizForward * 6.35f + Vector3.up * (3.85f + elev) + roadRight * (CurrentLateralOffset * 0.72f);
 
             if (_cameraShakeTimer > 0f)
             {
@@ -3932,14 +4351,17 @@ namespace Jelly
                 desiredPos.z);
             mainCamera.transform.position = nextPos;
 
-            Quaternion desiredRot = Quaternion.LookRotation((lookAheadPt + Vector3.up * (elev + 0.45f)) - nextPos, Vector3.up);
+            Vector3 lookTarget = lookAheadPt + roadRight * (CurrentLateralOffset * 0.42f) + Vector3.up * (elev + 0.25f);
+            float curveBankTarget = Mathf.Clamp((roadCenter.x - lookAheadPt.x) * 1.15f - _smoothedSteerInput * 2.2f, -4.8f, 4.8f);
+            _currentCamBankDeg = Mathf.Lerp(_currentCamBankDeg, curveBankTarget, dampXY);
+            Quaternion desiredRot = Quaternion.LookRotation(lookTarget - nextPos, Vector3.up) * Quaternion.Euler(0f, 0f, _currentCamBankDeg);
             mainCamera.transform.rotation = Quaternion.Slerp(mainCamera.transform.rotation, desiredRot, dampXY);
 
             float fovDamp = 1f - Mathf.Exp(-9f * dt);
             _cameraFovPunch = Mathf.Lerp(_cameraFovPunch, 0f, fovDamp);
-            float speedFov = _speedBoostTimer > 0f ? 5.5f : 0f;
-            float morphFov = Mathf.Abs(ActiveMorphAxis) * 1.4f;
-            mainCamera.fieldOfView = Mathf.Lerp(mainCamera.fieldOfView, BaseCameraFov + speedFov + morphFov + _cameraFovPunch, fovDamp);
+            float speedFov = (_speedBoostTimer > 0f ? 4.5f : 0f) + (IsFeverActive ? 5.5f : 0f) + (SlingshotTimer > 0f ? 4.2f : 0f);
+            float morphFov = Mathf.Abs(ActiveMorphAxis) * 1.8f;
+            mainCamera.fieldOfView = Mathf.Lerp(mainCamera.fieldOfView, ComputePortraitAdaptiveFov() + speedFov + morphFov + _cameraFovPunch, fovDamp);
         }
     }
 }

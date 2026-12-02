@@ -5,6 +5,7 @@ using UnityEditor;
 using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
@@ -33,11 +34,46 @@ namespace Jelly.Editor
             }
         }
 
-        private const string CurrentArtPreviewMarker = "WaterparkArtV7Marker";
+        private const string CurrentArtPreviewMarker = "JellyRushPlayfulWorldV4Marker";
+
+
+        private static void EnsureUrpPipelineAndModelCompression()
+        {
+            var mobileRp = AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>("Assets/Settings/Mobile_RPAsset.asset");
+            var pcRp = AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>("Assets/Settings/PC_RPAsset.asset");
+            var targetRp = mobileRp != null ? mobileRp : pcRp;
+            if (targetRp != null)
+            {
+                if (GraphicsSettings.defaultRenderPipeline == null)
+                    GraphicsSettings.defaultRenderPipeline = targetRp;
+                if (QualitySettings.renderPipeline == null)
+                    QualitySettings.renderPipeline = targetRp;
+            }
+
+            string[] fbxPaths =
+            {
+                "Assets/Jelly/Resources/Models/ProjectJelly_Kit.fbx",
+                "Assets/Jelly/Resources/Models/WaterparkPro_EnvKit.fbx"
+            };
+            for (int i = 0; i < fbxPaths.Length; i++)
+            {
+                var imp = AssetImporter.GetAtPath(fbxPaths[i]) as ModelImporter;
+                if (imp != null && imp.meshCompression == ModelImporterMeshCompression.Off)
+                {
+                    imp.meshCompression = ModelImporterMeshCompression.Medium;
+                    imp.importAnimation = false;
+                    imp.animationType = ModelImporterAnimationType.None;
+                    imp.optimizeMeshPolygons = true;
+                    imp.optimizeMeshVertices = true;
+                    imp.SaveAndReimport();
+                }
+            }
+        }
 
         private static void EnsureScenePopulatedInEditor()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode || Application.isPlaying || BuildPipeline.isBuildingPlayer) return;
+            EnsureUrpPipelineAndModelCompression();
             var root = GameObject.Find("LevelRuntimeRoot");
             var player = GameObject.Find("JellyPlayer");
             var curvedSlice = GameObject.Find("SmoothRoadChunk_0");
@@ -106,6 +142,7 @@ namespace Jelly.Editor
         public static void GenerateAll()
         {
             EnsureFolders();
+            EnsureUrpPipelineAndModelCompression();
 
             var moveCfg = CreateOrUpdateAsset<JellyMovementConfig>($"{ConfigDir}/DefaultMovementConfig.asset");
             var massCfg = CreateOrUpdateAsset<JellyMassConfig>($"{ConfigDir}/DefaultMassConfig.asset");

@@ -70,13 +70,13 @@ namespace Jelly
             {
                 case EndlessPickupType.Grow: return $"+{amount:F0} BÜYÜ";
                 case EndlessPickupType.Shrink: return $"-{amount:F0} KÜÇÜL";
-                case EndlessPickupType.Split: return "÷2 BÖLÜN";
-                case EndlessPickupType.Merge: return ">< BİRLEŞ";
-                case EndlessPickupType.SpeedBoost: return "⚡ HIZ +%35";
-                case EndlessPickupType.Shield: return "🛡 KALKAN";
-                case EndlessPickupType.Magnet: return "🧲 MIKNATIS";
-                case EndlessPickupType.StarScore: return "⭐ +500 PUAN";
-                case EndlessPickupType.SlowTime: return "⏳ YAVAŞ ZAMAN";
+                case EndlessPickupType.Split: return "x2 BÖLÜN";
+                case EndlessPickupType.Merge: return "BİRLEŞ";
+                case EndlessPickupType.SpeedBoost: return "HIZ +%35";
+                case EndlessPickupType.Shield: return "KALKAN";
+                case EndlessPickupType.Magnet: return "MIKNATIS";
+                case EndlessPickupType.StarScore: return "+500 PUAN";
+                case EndlessPickupType.SlowTime: return "YAVAŞ ZAMAN";
                 default: return "";
             }
         }
