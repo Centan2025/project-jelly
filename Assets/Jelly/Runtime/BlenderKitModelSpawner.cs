@@ -639,6 +639,7 @@ namespace Jelly
         {
             var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
             go.name = name;
+            JellySculptedMeshFactory.ApplyMesh(go, JellySculptedMeshFactory.GetRoundedBoxMesh());
             var col = go.GetComponent<Collider>();
             if (col != null)
             {
@@ -661,42 +662,56 @@ namespace Jelly
             Material railMat = toySh != null ? new Material(toySh) { name = "SlidingDoorGoldMat" } : null;
             if (railMat != null && railMat.HasProperty("_BaseColor")) railMat.SetColor("_BaseColor", new Color(1.00f, 0.80f, 0.16f, 1f));
 
-            // Top overhead track beam & outer posts
+            // Sculpted Rounded Capsule Side Columns + Beveled Overhead Arch Beam!
+            for (int s = -1; s <= 1; s += 2)
+            {
+                var post = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+                post.name = s < 0 ? "SlideGatePostL" : "SlideGatePostR";
+                if (post.GetComponent<Collider>() != null) { if (Application.isPlaying) Object.Destroy(post.GetComponent<Collider>()); else Object.DestroyImmediate(post.GetComponent<Collider>()); }
+                post.transform.SetParent(gateRoot, false);
+                post.transform.localPosition = new Vector3(s * 2.86f, 1.16f, 0f);
+                post.transform.localScale = new Vector3(0.54f, 1.24f, 0.54f);
+                if (accentMat != null) post.GetComponent<MeshRenderer>().sharedMaterial = accentMat;
+            }
+
             var topBeam = GameObject.CreatePrimitive(PrimitiveType.Cube);
             topBeam.name = "SlideTrackTopBeam";
             if (topBeam.GetComponent<Collider>() != null) { if (Application.isPlaying) Object.Destroy(topBeam.GetComponent<Collider>()); else Object.DestroyImmediate(topBeam.GetComponent<Collider>()); }
+            JellySculptedMeshFactory.ApplyMesh(topBeam, JellySculptedMeshFactory.GetRoundedBoxMesh());
             topBeam.transform.SetParent(gateRoot, false);
-            topBeam.transform.localPosition = new Vector3(0f, 2.22f, 0f);
-            topBeam.transform.localScale = new Vector3(5.6f, 0.34f, 0.42f);
+            topBeam.transform.localPosition = new Vector3(0f, 2.26f, 0f);
+            topBeam.transform.localScale = new Vector3(6.0f, 0.44f, 0.56f);
             if (accentMat != null) topBeam.GetComponent<MeshRenderer>().sharedMaterial = accentMat;
 
-            // Left & Right sliding wall leaves (ground-level y=0..2.05m) controlled live by EndlessGateObstacle.Update()!
+            // Beveled Glossy Sliding Leaves (ground-level y=0..2.05m)
             var leftLeaf = GameObject.CreatePrimitive(PrimitiveType.Cube);
             leftLeaf.name = "SlidingDoorLeftLeaf";
             if (leftLeaf.GetComponent<Collider>() != null) { if (Application.isPlaying) Object.Destroy(leftLeaf.GetComponent<Collider>()); else Object.DestroyImmediate(leftLeaf.GetComponent<Collider>()); }
+            JellySculptedMeshFactory.ApplyMesh(leftLeaf, JellySculptedMeshFactory.GetRoundedBoxMesh());
             leftLeaf.transform.SetParent(gateRoot, false);
             leftLeaf.transform.localPosition = new Vector3(-1.8f, 1.02f, 0f);
-            leftLeaf.transform.localScale = new Vector3(2.0f, 2.04f, 0.36f);
+            leftLeaf.transform.localScale = new Vector3(2.0f, 2.04f, 0.44f);
             if (wallMat != null) leftLeaf.GetComponent<MeshRenderer>().sharedMaterial = wallMat;
 
             var rightLeaf = GameObject.CreatePrimitive(PrimitiveType.Cube);
             rightLeaf.name = "SlidingDoorRightLeaf";
             if (rightLeaf.GetComponent<Collider>() != null) { if (Application.isPlaying) Object.Destroy(rightLeaf.GetComponent<Collider>()); else Object.DestroyImmediate(rightLeaf.GetComponent<Collider>()); }
+            JellySculptedMeshFactory.ApplyMesh(rightLeaf, JellySculptedMeshFactory.GetRoundedBoxMesh());
             rightLeaf.transform.SetParent(gateRoot, false);
             rightLeaf.transform.localPosition = new Vector3(+1.8f, 1.02f, 0f);
-            rightLeaf.transform.localScale = new Vector3(2.0f, 2.04f, 0.36f);
+            rightLeaf.transform.localScale = new Vector3(2.0f, 2.04f, 0.44f);
             if (wallMat != null) rightLeaf.GetComponent<MeshRenderer>().sharedMaterial = wallMat;
 
-            // Glowing gold edge indicator on each inner sliding edge
+            // Rounded Gold Bumper Rollers on each inner sliding edge
             for (int i = 0; i < 2; i++)
             {
                 var leaf = i == 0 ? leftLeaf.transform : rightLeaf.transform;
-                var trim = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                var trim = GameObject.CreatePrimitive(PrimitiveType.Capsule);
                 trim.name = "GoldEdgeTrim";
                 if (trim.GetComponent<Collider>() != null) { if (Application.isPlaying) Object.Destroy(trim.GetComponent<Collider>()); else Object.DestroyImmediate(trim.GetComponent<Collider>()); }
                 trim.transform.SetParent(leaf, false);
-                trim.transform.localPosition = new Vector3(i == 0 ? 0.50f : -0.50f, 0f, 0f);
-                trim.transform.localScale = new Vector3(0.08f, 1.01f, 1.08f);
+                trim.transform.localPosition = new Vector3(i == 0 ? 0.48f : -0.48f, 0f, 0f);
+                trim.transform.localScale = new Vector3(0.09f, 0.50f, 1.12f);
                 if (railMat != null) trim.GetComponent<MeshRenderer>().sharedMaterial = railMat;
             }
 
@@ -1503,7 +1518,7 @@ namespace Jelly
             {
                 var mat = new Material(jellySh) { name = key };
                 Color baseCol = new Color(tint.r, tint.g, tint.b, 1f);
-                Color coreCol = Color.Lerp(tint, Color.white, 0.36f);
+                Color coreCol = Color.Lerp(tint, Color.white, 0.22f);
                 coreCol.a = 1f;
                 Color rimCol = Color.Lerp(tint, Color.white, 0.72f);
                 rimCol.a = 1f;
@@ -1513,12 +1528,13 @@ namespace Jelly
                 mat.SetColor("_CoreColor", coreCol);
                 mat.SetColor("_RimColor", rimCol);
                 mat.SetFloat("_RimPower", 2.5f);
-                mat.SetFloat("_RimIntensity", 1.05f);
-                mat.SetFloat("_Subsurface", 0.86f);
-                mat.SetFloat("_SpecPower", 168f);
-                mat.SetFloat("_SpecIntensity", 2.15f);
-                if (mat.HasProperty("_RefractionStrength")) mat.SetFloat("_RefractionStrength", 0.065f);
-                if (mat.HasProperty("_Translucency")) mat.SetFloat("_Translucency", 0.62f);
+                mat.SetFloat("_RimIntensity", 0.32f);
+                mat.SetFloat("_Subsurface", 0.70f);
+                if (mat.HasProperty("_BubbleIntensity")) mat.SetFloat("_BubbleIntensity", 0.22f);
+                mat.SetFloat("_SpecPower", 112f);
+                mat.SetFloat("_SpecIntensity", 0.83f);
+                if (mat.HasProperty("_RefractionStrength")) mat.SetFloat("_RefractionStrength", 0.025f);
+                if (mat.HasProperty("_Translucency")) mat.SetFloat("_Translucency", 0.38f);
                 mat.SetFloat("_PowerGlow", glowBucket * 0.1f);
                 mat.SetColor("_PowerColor", new Color(1.00f, 0.88f, 0.32f, 1f));
                 mat.renderQueue = 3020;

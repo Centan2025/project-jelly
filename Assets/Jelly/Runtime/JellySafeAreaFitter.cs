@@ -6,6 +6,7 @@ namespace Jelly
     {
         public RectTransform targetRect;
         private Rect _lastSafeArea;
+        private Vector2Int _lastScreenSize;
 
         private void Awake()
         {
@@ -15,7 +16,7 @@ namespace Jelly
 
         private void Update()
         {
-            if (_lastSafeArea != Screen.safeArea)
+            if (_lastSafeArea != Screen.safeArea || _lastScreenSize != new Vector2Int(Screen.width, Screen.height))
                 ApplySafeArea(Screen.safeArea, new Vector2Int(Screen.width, Screen.height));
         }
 
@@ -23,6 +24,7 @@ namespace Jelly
         {
             if (targetRect == null || screenSize.x <= 0 || screenSize.y <= 0) return;
             _lastSafeArea = safeArea;
+            _lastScreenSize = screenSize;
             Vector2 anchorMin = safeArea.position;
             Vector2 anchorMax = safeArea.position + safeArea.size;
             anchorMin.x /= screenSize.x;

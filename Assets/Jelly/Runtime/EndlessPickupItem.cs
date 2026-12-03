@@ -100,7 +100,7 @@ namespace Jelly
 
         public bool TryCollect(EndlessTrackManager runner)
         {
-            if (_consumed || runner == null) return false;
+            if (_consumed || runner == null || !runner.CanCollectPickups) return false;
             _consumed = true;
             runner.ApplyPickup(pickupType, amount, transform.position);
             gameObject.SetActive(false);
@@ -110,12 +110,8 @@ namespace Jelly
         private void OnTriggerEnter(Collider other)
         {
             if (_consumed || other == null) return;
-            bool isPlayerPiece = other.GetComponentInParent<JellyController>() != null
-                                 || other.name.Contains("Jelly");
-            if (!isPlayerPiece) return;
-
             var runner = FindAnyObjectByType<EndlessTrackManager>();
-            TryCollect(runner);
+            if (runner != null && runner.IsPlayerCollider(other.transform)) TryCollect(runner);
         }
     }
 }

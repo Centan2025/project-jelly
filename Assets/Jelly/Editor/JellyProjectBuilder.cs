@@ -34,7 +34,7 @@ namespace Jelly.Editor
             }
         }
 
-        private const string CurrentArtPreviewMarker = "JellyRushPlayfulWorldV4Marker";
+        private const string CurrentArtPreviewMarker = "JellyRushSculptedV7Marker";
 
 
         private static void EnsureUrpPipelineAndModelCompression()
@@ -199,7 +199,7 @@ namespace Jelly.Editor
             CreateGameplayScene(sampleScenePath, savedLevelAssets, 0, startInMainMenu: false, jellyMat, trackMat, gateMat, goalMat, pickupMat, drainMat);
 
             string mainMenuPath = $"{ScenesDir}/MainMenu.unity";
-            CreateGameplayScene(mainMenuPath, savedLevelAssets, 0, startInMainMenu: false, jellyMat, trackMat, gateMat, goalMat, pickupMat, drainMat);
+            CreateGameplayScene(mainMenuPath, savedLevelAssets, 0, startInMainMenu: true, jellyMat, trackMat, gateMat, goalMat, pickupMat, drainMat);
             buildScenes.Add(new EditorBuildSettingsScene(mainMenuPath, true));
 
             for (int i = 0; i < 10; i++)
@@ -453,6 +453,7 @@ namespace Jelly.Editor
                     endless.pickupMaterial = pickupMat;
                     endless.drainMaterial = drainMat;
                     endless.BuildInitialPreviewInEditor(lvlMgr.ActivePlayer);
+                    if (startInMainMenu) endless.CurrentScreen = EndlessTrackManager.JellyScreenMode.MainMenu;
                 }
 
                 BuildSceneUI(lvlMgr, activeDef, startInMainMenu);

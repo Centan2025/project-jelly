@@ -32637,7 +32637,7 @@ MonoBehaviour:
   maxLateralOffset: 2.45
   roadWidth: 6.4
   sliceLength: 12
-  CurrentScreen: 1
+  CurrentScreen: 0
   CurrentDistance: 0
   CurrentLateralOffset: 0
   CurrentMass: 90

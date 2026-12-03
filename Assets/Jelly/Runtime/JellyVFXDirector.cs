@@ -203,6 +203,11 @@ namespace Jelly
             _perfectRingPs.Emit(ep, 1);
         }
 
+        // Unity main-thread scratch buffers; TrailRenderer copies the gradient on assignment.
+        private static Gradient TrailGradient;
+        private static readonly GradientColorKey[] TrailColors = new GradientColorKey[3];
+        private static readonly GradientAlphaKey[] TrailAlphas = new GradientAlphaKey[3];
+
         public static void ConfigureWetSlideTrail(TrailRenderer tr, Color baseTint, int trailStyleIndex, bool feverActive, float speedRatio)
         {
             if (tr == null) return;
@@ -244,23 +249,17 @@ namespace Jelly
                 }
             }
 
-            float alphaBoost = feverActive ? 0.82f : Mathf.Lerp(0.38f, 0.68f, speedRatio);
-            var grad = new Gradient();
-            grad.SetKeys(
-                new[]
-                {
-                    new GradientColorKey(Color.Lerp(startCol, Color.white, 0.35f), 0f),
-                    new GradientColorKey(midCol, 0.55f),
-                    new GradientColorKey(midCol, 1f)
-                },
-                new[]
-                {
-                    new GradientAlphaKey(alphaBoost, 0f),
-                    new GradientAlphaKey(alphaBoost * 0.45f, 0.55f),
-                    new GradientAlphaKey(0f, 1f)
-                });
-            tr.colorGradient = grad;
-            tr.time = feverActive ? 0.34f : 0.22f;
+            float alphaBoost = feverActive ? 0.48f : Mathf.Lerp(0.13f, 0.26f, speedRatio);
+            TrailColors[0] = new GradientColorKey(Color.Lerp(startCol, Color.white, 0.35f), 0f);
+            TrailColors[1] = new GradientColorKey(midCol, 0.55f);
+            TrailColors[2] = new GradientColorKey(midCol, 1f);
+            TrailAlphas[0] = new GradientAlphaKey(alphaBoost, 0f);
+            TrailAlphas[1] = new GradientAlphaKey(alphaBoost * 0.45f, 0.55f);
+            TrailAlphas[2] = new GradientAlphaKey(0f, 1f);
+            if (TrailGradient == null) TrailGradient = new Gradient();
+            TrailGradient.SetKeys(TrailColors, TrailAlphas);
+            tr.colorGradient = TrailGradient;
+            tr.time = feverActive ? 0.20f : 0.085f;
         }
 
         private ParticleSystem CreatePooledEmitter(string name, Material mat, int maxParticles, float gravityMod, bool stretchBillboard)

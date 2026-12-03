@@ -24,8 +24,8 @@ namespace Jelly
             if (Sphere == null) Sphere = GetComponent<SphereCollider>();
             if (Body != null)
             {
-                Body.interpolation = RigidbodyInterpolation.Interpolate;
-                Body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+                if (!Body.isKinematic) Body.interpolation = RigidbodyInterpolation.Interpolate;
+                if (!Body.isKinematic) Body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
                 if (Body.mass <= 0f) Body.mass = 1f;
             }
         }

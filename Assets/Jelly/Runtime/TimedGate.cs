@@ -22,7 +22,7 @@ namespace Jelly
                 barrierCollider.enabled = !IsCurrentlyOpenWindow;
         }
 
-        private void FixedUpdate() => StepTimer(Time.fixedDeltaTime);
+        private new void FixedUpdate() => StepTimer(Time.fixedDeltaTime);
 
         public override GateEvaluationResult Evaluate(GateCandidateState candidate)
         {

@@ -11,6 +11,7 @@ namespace Jelly
         public float x;
         public float m;
         public float mass;
+        public float t;
     }
 
     [Serializable]
@@ -18,6 +19,7 @@ namespace Jelly
     {
         public string trackKey;
         public int bestScore;
+        public bool timed;
         public List<JellyGhostSample> samples = new List<JellyGhostSample>();
     }
 
@@ -63,7 +65,7 @@ namespace Jelly
         public const int QuestTargetDailyRuns = 1;
 
         // Live Ghost Run Recording & Playback
-        private readonly List<JellyGhostSample> _liveSamples = new List<JellyGhostSample>(512);
+        private readonly List<JellyGhostSample> _liveSamples = new List<JellyGhostSample>(1024);
         private JellyGhostRecording _activeBestGhost;
         private string _activeTrackKey = "";
         private float _nextSampleZ;
@@ -126,8 +128,16 @@ namespace Jelly
         public void AddDroplets(int amount)
         {
             if (amount <= 0) return;
-            Droplets += amount;
+            Droplets = (int)Math.Min(int.MaxValue, (long)Droplets + amount);
             PlayerPrefs.SetInt(PrefDroplets, Droplets);
+        }
+
+        public bool TrySpendDroplets(int cost)
+        {
+            if (cost < 0 || Droplets < cost) return false;
+            Droplets -= cost;
+            PlayerPrefs.SetInt(PrefDroplets, Droplets);
+            return true;
         }
 
         public void RecordPerfectFit()
@@ -198,26 +208,25 @@ namespace Jelly
             DailyQuestClaimedMask |= (1 << questIdx);
             PlayerPrefs.SetInt(PrefQuestClaimMask, DailyQuestClaimedMask);
             AddDroplets(rewardDroplets);
+            PlayerPrefs.Save();
             return true;
         }
 
         public bool IsCosmeticUnlocked(int tab, int index)
         {
-            if (index <= 0) return true;
+            if (tab < 0 || tab > 2 || index < 0 || index >= CosmeticPrices.Length) return false;
+            if (index == 0) return true;
             int mask = tab == 0 ? UnlockedSkinMask : (tab == 1 ? UnlockedTrailMask : UnlockedEffectMask);
             return (mask & (1 << index)) != 0;
         }
 
         public bool TryUnlockCosmetic(int tab, int index)
         {
-            if (index < 0 || index >= CosmeticPrices.Length) return false;
+            if (tab < 0 || tab > 2 || index < 0 || index >= CosmeticPrices.Length) return false;
             if (IsCosmeticUnlocked(tab, index)) return true;
 
             int price = CosmeticPrices[index];
-            if (Droplets < price) return false;
-
-            Droplets -= price;
-            PlayerPrefs.SetInt(PrefDroplets, Droplets);
+            if (!TrySpendDroplets(price)) return false;
 
             if (tab == 0)
             {
@@ -234,6 +243,7 @@ namespace Jelly
                 UnlockedEffectMask |= (1 << index);
                 PlayerPrefs.SetInt(PrefEffectMask, UnlockedEffectMask);
             }
+            PlayerPrefs.Save();
             return true;
         }
 
@@ -246,6 +256,7 @@ namespace Jelly
             _liveSamples.Clear();
             _nextSampleZ = 0f;
 
+            if (string.IsNullOrEmpty(trackKey)) { _activeBestGhost = null; return; }
             string json = PlayerPrefs.GetString("PJ2_Ghost_" + trackKey, "");
             if (!string.IsNullOrEmpty(json))
             {
@@ -264,29 +275,31 @@ namespace Jelly
             }
         }
 
-        public void RecordLiveStep(float distanceZ, float lateralX, float morphAxis, float mass)
+        public void RecordLiveStep(float distanceZ, float lateralX, float morphAxis, float mass, float elapsed = -1f)
         {
-            if (distanceZ < _nextSampleZ || _liveSamples.Count >= 260) return;
+            if (distanceZ < _nextSampleZ || _liveSamples.Count >= 1024) return;
             _nextSampleZ = distanceZ + 2.4f;
             _liveSamples.Add(new JellyGhostSample
             {
                 z = Mathf.Round(distanceZ * 100f) * 0.01f,
                 x = Mathf.Round(lateralX * 100f) * 0.01f,
                 m = Mathf.Round(morphAxis * 100f) * 0.01f,
-                mass = Mathf.Round(mass)
+                mass = Mathf.Round(mass),
+                t = elapsed
             });
         }
 
-        public bool CommitGhostIfNewBest(int finalScore, float finalZ, float finalX, float finalMass)
+        public bool CommitGhostIfNewBest(int finalScore, float finalZ, float finalX, float finalMass, float elapsed = -1f)
         {
             if (string.IsNullOrEmpty(_activeTrackKey) || _liveSamples.Count < 4) return false;
             if (_activeBestGhost != null && finalScore <= _activeBestGhost.bestScore) return false;
 
-            _liveSamples.Add(new JellyGhostSample { z = finalZ, x = finalX, m = 0f, mass = finalMass });
+            _liveSamples.Add(new JellyGhostSample { z = finalZ, x = finalX, m = 0f, mass = finalMass, t = elapsed });
             var rec = new JellyGhostRecording
             {
                 trackKey = _activeTrackKey,
                 bestScore = finalScore,
+                timed = elapsed >= 0f && _liveSamples[0].t >= 0f,
                 samples = new List<JellyGhostSample>(_liveSamples)
             };
             _activeBestGhost = rec;
@@ -303,8 +316,15 @@ namespace Jelly
             if (!HasActiveGhost) return false;
 
             var list = _activeBestGhost.samples;
-            float targetZ = elapsedSeconds * Mathf.Max(6f, avgForwardSpeed);
-            if (targetZ >= list[list.Count - 1].z)
+            bool timed = _activeBestGhost.timed;
+            float targetZ = timed ? elapsedSeconds : elapsedSeconds * Mathf.Max(6f, avgForwardSpeed);
+            if (targetZ <= (timed ? list[0].t : list[0].z))
+            {
+                var first = list[0];
+                ghostZ = first.z; ghostX = first.x; ghostMorph = first.m; ghostMass = first.mass;
+                return true;
+            }
+            if (targetZ >= (timed ? list[list.Count - 1].t : list[list.Count - 1].z))
             {
                 var last = list[list.Count - 1];
                 ghostZ = last.z;
@@ -316,10 +336,12 @@ namespace Jelly
 
             for (int i = 0; i < list.Count - 1; i++)
             {
-                if (targetZ >= list[i].z && targetZ <= list[i + 1].z)
+                float from = timed ? list[i].t : list[i].z;
+                float to = timed ? list[i + 1].t : list[i + 1].z;
+                if (targetZ >= from && targetZ <= to)
                 {
-                    float span = Mathf.Max(0.01f, list[i + 1].z - list[i].z);
-                    float t = Mathf.Clamp01((targetZ - list[i].z) / span);
+                    float span = Mathf.Max(0.01f, to - from);
+                    float t = Mathf.Clamp01((targetZ - from) / span);
                     ghostZ = Mathf.Lerp(list[i].z, list[i + 1].z, t);
                     ghostX = Mathf.Lerp(list[i].x, list[i + 1].x, t);
                     ghostMorph = Mathf.Lerp(list[i].m, list[i + 1].m, t);

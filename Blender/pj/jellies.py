@@ -69,7 +69,7 @@ def _wavy_puddle(name, loc, radius, thickness, waves, amp, coll, mat):
     smooth(ob)
     mod = ob.modifiers.new("Subd", 'SUBSURF')
     mod.levels = 1
-    mod.render_levels = 2
+    mod.render_levels = 1
     return ob
 
 

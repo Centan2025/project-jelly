@@ -264,15 +264,15 @@ Shader "ProjectJelly/JellySubsurface"
 
                 // Dual-lobe wet gelatin specular + crisp cartoon window reflection
                 float specTight = pow(saturate(dot(N, H)), _SpecPower) * _SpecIntensity;
-                float specBroad = pow(saturate(dot(N, H)), 20.0) * 0.26;
+                float specBroad = pow(saturate(dot(N, H)), 20.0) * 0.19;
                 float3 studioDir = normalize(float3(-0.38, 0.84, -0.38) + V);
-                float windowGlint = smoothstep(0.945, 0.985, dot(N, studioDir)) * 0.65;
+                float windowGlint = smoothstep(0.91, 0.985, dot(N, studioDir)) * 0.22;
 
                 // Fresnel rim + Bottom bounce caustic from turquoise slide
                 float fresnel = pow(1.0 - NdotV, _RimPower);
                 half3 rimGlow = _RimColor.rgb * fresnel * _RimIntensity;
                 float bottomBounce = saturate(-N.y * 0.65 + 0.25) * 0.28;
-                combinedBody += half3(0.28, 0.92, 0.96) * bottomBounce;
+                combinedBody += baseHue * bottomBounce * 0.45;
 
                 // Giant mass / Fever power aura
                 half aura = max(_PowerGlow, fever01);
@@ -284,7 +284,7 @@ Shader "ProjectJelly/JellySubsurface"
                 finalRGB = MixFog(finalRGB, IN.fogFactor);
 
                 // Crisp rim opacity, jewel-clear center alpha
-                half alpha = saturate(0.84 + fresnel * 0.16);
+                half alpha = saturate(0.87 + fresnel * 0.13);
                 return half4(finalRGB, alpha);
             }
             ENDHLSL

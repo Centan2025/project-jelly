@@ -57,10 +57,22 @@ namespace Jelly
 
         public string CurrentTierName => TierNames[CurrentTierIndex];
 
+        public static int ComputeWeekId(DateTime date)
+        {
+            var monday = date.Date.AddDays(-((int)date.DayOfWeek + 6) % 7);
+            return monday.Year * 10000 + monday.Month * 100 + monday.Day;
+        }
+
         public void LoadState()
         {
-            int weekId = DateTime.Now.Year * 100 + (DateTime.Now.DayOfYear / 7);
+            int weekId = ComputeWeekId(DateTime.Now);
             int savedWeek = PlayerPrefs.GetInt(PrefLeagueWeekId, 0);
+            // Migrate the legacy bucket without discarding the player's existing score.
+            if (savedWeek > 0 && savedWeek < 1000000)
+            {
+                savedWeek = weekId;
+                PlayerPrefs.SetInt(PrefLeagueWeekId, weekId);
+            }
             if (savedWeek != weekId)
             {
                 PlayerPrefs.SetInt(PrefLeagueWeekId, weekId);
@@ -74,7 +86,8 @@ namespace Jelly
         public void AddWeeklyPoints(int runScore)
         {
             if (runScore <= 0) return;
-            WeeklyPoints += runScore;
+            LoadState();
+            WeeklyPoints = (int)Math.Min(int.MaxValue, (long)WeeklyPoints + runScore);
             PlayerPrefs.SetInt(PrefWeeklyPoints, WeeklyPoints);
         }
 
@@ -91,23 +104,13 @@ namespace Jelly
             {
                 int price = JellyAccessoryAndExpressionController.AccessoryPrices[idx];
                 if (meta == null || meta.Droplets < price) return false;
-                // Deduct via negative droplet helper or direct PlayerPrefs sync
-                meta.AddDroplets(0); // ensure loaded
-                if (!SpendDroplets(meta, price)) return false;
+                if (!meta.TrySpendDroplets(price)) return false;
                 UnlockedAccessoryMask |= (1 << idx);
                 PlayerPrefs.SetInt(PrefAccessoryMask, UnlockedAccessoryMask);
             }
             SelectedAccessoryIndex = idx;
             PlayerPrefs.SetInt(PrefSelectedAcc, SelectedAccessoryIndex);
-            return true;
-        }
-
-        private static bool SpendDroplets(JellyDailyAndMetaSystem meta, int cost)
-        {
-            int cur = PlayerPrefs.GetInt("PJ2_Droplets", meta.Droplets);
-            if (cur < cost) return false;
-            PlayerPrefs.SetInt("PJ2_Droplets", cur - cost);
-            meta.LoadState();
+            PlayerPrefs.Save();
             return true;
         }
 
@@ -118,7 +121,7 @@ namespace Jelly
             {
                 list.Add(new LeagueStandingEntry
                 {
-                    PlayerName = RivalNames[i],
+                    PlayerName = RivalNames[i] + " (Bot)",
                     WeeklyPoints = RivalBaseScores[i],
                     IsLocalPlayer = false
                 });
@@ -129,7 +132,12 @@ namespace Jelly
                 WeeklyPoints = WeeklyPoints,
                 IsLocalPlayer = true
             });
-            list.Sort((a, b) => b.WeeklyPoints.CompareTo(a.WeeklyPoints));
+            list.Sort((a, b) => {
+                int points = b.WeeklyPoints.CompareTo(a.WeeklyPoints);
+                if (points != 0) return points;
+                if (a.IsLocalPlayer != b.IsLocalPlayer) return a.IsLocalPlayer ? -1 : 1;
+                return string.CompareOrdinal(a.PlayerName, b.PlayerName);
+            });
 
             playerRank = list.Count;
             for (int i = 0; i < list.Count; i++)
@@ -143,4 +151,25 @@ namespace Jelly
             return list;
         }
     }
+
+    // Optional, permanent cosmetic progress; no timers, penalties or pay-to-win bonuses.
+    public class JellyParkSystem
+    {
+        public const int MaxTier = 3;
+        public static readonly string[] AttractionNames = { "Su Kaydırağı", "Şeker Bahçesi", "Kristal Havuzu", "Volkan Rampası", "Galaksi Kubbesi" };
+        private static readonly int[] BaseCosts = { 100, 150, 200, 250, 300 };
+        public static int GetTier(int index) => index < 0 || index >= AttractionNames.Length ? 0 : Mathf.Clamp(PlayerPrefs.GetInt($"PJ4_Park_{index}", 0), 0, MaxTier);
+        public static int GetCost(int index, int tier) => index < 0 || index >= BaseCosts.Length || tier < 0 || tier >= MaxTier ? 0 : BaseCosts[index] * (tier + 1);
+        public static int RequiredLevel(int index) => Mathf.Max(1, index * 3 + 1);
+        public bool TryUpgrade(int index, int unlockedLevel, JellyDailyAndMetaSystem meta)
+        {
+            if (index < 0 || index >= AttractionNames.Length || unlockedLevel < RequiredLevel(index) || meta == null) return false;
+            int tier = GetTier(index);
+            if (tier >= MaxTier || !meta.TrySpendDroplets(GetCost(index, tier))) return false;
+            PlayerPrefs.SetInt($"PJ4_Park_{index}", tier + 1);
+            PlayerPrefs.Save();
+            return true;
+        }
+    }
+
 }

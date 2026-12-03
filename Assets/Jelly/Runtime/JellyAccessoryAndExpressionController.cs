@@ -33,7 +33,7 @@ namespace Jelly
                 Transform ch = jellyRoot.GetChild(i);
                 if (ch.name == "JellyAccessoryRig")
                 {
-                    if (Application.isPlaying) Object.Destroy(ch.gameObject);
+                    if (Application.isPlaying) { ch.gameObject.SetActive(false); ch.SetParent(null, true); Object.Destroy(ch.gameObject); }
                     else Object.DestroyImmediate(ch.gameObject);
                 }
             }
@@ -42,7 +42,7 @@ namespace Jelly
                 Transform ch = face.GetChild(i);
                 if (ch.name.StartsWith("BlushCheek") || ch.name == "CuteMouth")
                 {
-                    if (Application.isPlaying) Object.Destroy(ch.gameObject);
+                    if (Application.isPlaying) { ch.gameObject.SetActive(false); ch.SetParent(null, true); Object.Destroy(ch.gameObject); }
                     else Object.DestroyImmediate(ch.gameObject);
                 }
             }

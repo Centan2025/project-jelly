@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -33,6 +34,18 @@ namespace Jelly
         private Image _feverFillImg;
         private Text _feverLabelText;
         private Text _massValueText;
+        private Text _heartsHudText;
+        private GameObject _levelIntroToastGroup;
+        private Text _levelIntroWorldText;
+        private Text _levelIntroUnlockText;
+        private GameObject _levelMapGroup;
+        private int _levelMapPage;
+        private Text _levelMapTitle;
+        private Button _levelMapPrev, _levelMapNext;
+        private bool _mapWasOpen;
+        private int _lastMapPage = -1, _lastMapUnlocked = -1;
+        private readonly List<Button> _levelMapBtns = new List<Button>();
+        private readonly List<Text> _levelMapBtnTexts = new List<Text>();
         private Text _scoreValueText;
         private Text _ghostStatusText;
         private Text _bannerHudText;
@@ -68,6 +81,13 @@ namespace Jelly
 
         // Daily Quests
         private GameObject _questsGroup;
+        private GameObject _parkGroup;
+        private Text _parkBalance;
+        private readonly Text[] _parkLabels = new Text[5];
+        private readonly Button[] _parkButtons = new Button[5];
+        private float _nextStaticRefresh;
+        private EndlessTrackManager.JellyScreenMode _lastRefreshScreen;
+        private bool _lastRefreshEnd;
         private GameObject _leagueGroup;
         private Text _leagueTierTitleText;
         private Text _leagueStandingsBodyText;
@@ -109,6 +129,11 @@ namespace Jelly
         private int _popupCursor;
         private bool _built;
 
+        private void OnEnable()
+        {
+            if (_mgr != null) { _mgr.OnFloatingFeedback -= HandleFloatingFeedback; _mgr.OnFloatingFeedback += HandleFloatingFeedback; }
+        }
+
         private void OnDisable()
         {
             if (_mgr != null)
@@ -126,7 +151,7 @@ namespace Jelly
             var existingCanvas = transform.Find("JellyModernCanvas");
             if (existingCanvas != null)
             {
-                if (Application.isPlaying) Destroy(existingCanvas.gameObject);
+                if (Application.isPlaying) { existingCanvas.gameObject.SetActive(false); existingCanvas.SetParent(null, true); Destroy(existingCanvas.gameObject); }
                 else DestroyImmediate(existingCanvas.gameObject);
             }
             _built = false;
@@ -172,6 +197,8 @@ namespace Jelly
             BuildJellyKitchenOverlay();
             BuildDailyQuestsOverlay();
             BuildWeeklyLeagueOverlay();
+            BuildParkOverlay();
+            BuildLevelMapOverlay();
             BuildEndOverlay();
             BuildSettingsOverlay();
         }
@@ -203,9 +230,9 @@ namespace Jelly
             _hudGroup = CreateContainer(_safeRoot, "HUDGroup");
 
             Color outerStrokeCol = new Color(0.10f, 0.22f, 0.42f, 0.96f);
-            Color outerRimCol = new Color(0.98f, 0.99f, 1.00f, 0.98f);
-            Color massPillBg = new Color(0.22f, 0.48f, 0.82f, 0.98f);
-            Color goldPillBg = new Color(0.96f, 0.68f, 0.14f, 0.98f);
+            Color outerRimCol = new Color(0.09f, 0.19f, 0.27f, 0.30f);
+            Color massPillBg = new Color(0.07f, 0.25f, 0.34f, 0.91f);
+            Color goldPillBg = new Color(0.07f, 0.25f, 0.34f, 0.91f);
             Color darkOutline = new Color(0.08f, 0.16f, 0.32f, 0.98f);
 
             // 0. Anime-Style Perimeter Speed Lines (activates during Slingshot Pop & Rainbow Fever Mode!)
@@ -231,11 +258,11 @@ namespace Jelly
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(76f, -130f), new Vector2(92f, 92f), outerRimCol);
             var pauseBtn = CreateRoundedButton(pauseOuter.transform, "PauseBtn",
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(78f, 78f),
-                new Color(0.18f, 0.34f, 0.62f, 0.98f), "||", 34, () =>
+                new Color(0.07f, 0.25f, 0.34f, 0.91f), "||", 34, () =>
                 {
                     if (_mgr != null) _mgr.CurrentScreen = EndlessTrackManager.JellyScreenMode.Settings;
                 });
-            AddOutline(pauseBtn.GetComponentInChildren<Text>().gameObject, darkOutline, 2.5f);
+            AddOutline(pauseBtn.GetComponentInChildren<Text>().gameObject, darkOutline, 1.2f);
 
             var massOuter = CreateRoundedPanel(_hudGroup.transform, "MassBadgeOuter",
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(226f, -130f), new Vector2(184f, 82f), outerRimCol);
@@ -255,7 +282,27 @@ namespace Jelly
 
             _massValueText = CreateText(massInner.transform, "MassValue", "90", 36, FontStyle.Bold, Color.white,
                 new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-58f, 0f), new Vector2(110f, 52f));
-            AddOutline(_massValueText.gameObject, darkOutline, 2.8f);
+            AddOutline(_massValueText.gameObject, darkOutline, 1.2f);
+
+            // 1b. Hearts Indicator right under Mass Badge (3-Heart Arcade Survival!)
+            var heartsOuter = CreateRoundedPanel(_hudGroup.transform, "HeartsBadgeOuter",
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(180f, -206f), new Vector2(210f, 48f), outerRimCol);
+            var heartsInner = CreateRoundedPanel(heartsOuter.transform, "HeartsBadgeInner",
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(198f, 38f), new Color(0.07f, 0.25f, 0.34f, 0.87f));
+            _heartsHudText = CreateText(heartsInner.transform, "HeartsText", "♥ ♥ ♥", 28, FontStyle.Bold, new Color(1.00f, 0.28f, 0.42f),
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(190f, 38f));
+            AddOutline(_heartsHudText.gameObject, darkOutline, 2.0f);
+
+            // 1c. Level Start World & Feature Unlock Toast
+            _levelIntroToastGroup = CreateRoundedPanel(_hudGroup.transform, "LevelIntroToast",
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -254f), new Vector2(640f, 78f), new Color(0.08f, 0.16f, 0.34f, 0.80f));
+            _levelIntroWorldText = CreateText(_levelIntroToastGroup.transform, "IntroWorld", "DÜNYA 1 • SU PARKI", 20, FontStyle.Bold, new Color(0.42f, 0.96f, 1.00f),
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -20f), new Vector2(600f, 26f));
+            AddOutline(_levelIntroWorldText.gameObject, darkOutline, 1.8f);
+            _levelIntroUnlockText = CreateText(_levelIntroToastGroup.transform, "IntroUnlock", "YENİ: DİKEY & ALÇAK GEÇİTLER", 23, FontStyle.Bold, new Color(1.00f, 0.88f, 0.28f),
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 24f), new Vector2(600f, 32f));
+            AddOutline(_levelIntroUnlockText.gameObject, darkOutline, 2.2f);
+            _levelIntroToastGroup.SetActive(false);
 
             // 2. Top-Center: Track Progress Bar + Fever Streak Bar right underneath!
             var centerOuter = CreateRoundedPanel(_hudGroup.transform, "CenterProgressOuter",
@@ -279,7 +326,7 @@ namespace Jelly
             // Transient coaching banner
             _bannerHudText = CreateText(_hudGroup.transform, "BannerHudText", "", 26, FontStyle.Bold, Color.white,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -254f), new Vector2(920f, 42f));
-            AddOutline(_bannerHudText.gameObject, outerStrokeCol, 2.4f);
+            AddOutline(_bannerHudText.gameObject, outerStrokeCol, 1.4f);
 
             // 3. Top-Right: Score Pill
             var scoreOuter = CreateRoundedPanel(_hudGroup.transform, "ScoreOuter",
@@ -300,7 +347,7 @@ namespace Jelly
 
             _scoreValueText = CreateText(scoreInner.transform, "ScoreValue", "0", 36, FontStyle.Bold, Color.white,
                 new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-62f, 0f), new Vector2(126f, 52f));
-            AddOutline(_scoreValueText.gameObject, new Color(0.48f, 0.24f, 0.02f, 0.98f), 2.8f);
+            AddOutline(_scoreValueText.gameObject, darkOutline, 1.2f);
 
             // 4. Bottom-Right: Optional Classic Split/Merge Button (hidden automatically in pure 1-thumb Squish & Snap mode!)
             var splitOuter = new GameObject("SplitOuterRing");
@@ -480,6 +527,15 @@ namespace Jelly
             _dailyStreakBadgeText = CreateText(dailyBtn.transform, "DailyStreakSub", "SERİ: 0/7 GÜN — HAYALET YARIŞI AKTİF", 21, FontStyle.Bold, new Color(1f, 0.96f, 0.80f),
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -24f), new Vector2(620f, 32f));
 
+            var endlessBtn = CreateRoundedButton(_menuGroup.transform, "EndlessBtn",
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-154f, 562f), new Vector2(294f, 76f),
+                new Color(0.18f, 0.53f, 0.78f), "SONSUZ", 29, () => { if (_mgr != null) _mgr.StartNewEndlessRun(); });
+            AddOutline(endlessBtn.GetComponentInChildren<Text>().gameObject, darkOutline, 2f);
+            var parkBtn = CreateRoundedButton(_menuGroup.transform, "ParkBtn",
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(154f, 562f), new Vector2(294f, 76f),
+                new Color(0.24f, 0.68f, 0.52f), "JELLY PARK", 29, () => { if (_mgr != null) _mgr.CurrentScreen = EndlessTrackManager.JellyScreenMode.Park; });
+            AddOutline(parkBtn.GetComponentInChildren<Text>().gameObject, darkOutline, 2f);
+
             // Primary Play Button
             var playOuter = CreateRoundedPanel(_menuGroup.transform, "PlayPrimaryOuter",
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 290f), new Vector2(684f, 134f), outerRimCol);
@@ -488,40 +544,50 @@ namespace Jelly
                 new Color(0.12f, 0.82f, 0.46f, 1f), "HEMEN OYNA", 42, () =>
                 {
                     if (_mgr == null) return;
-                    if (_mgr.IsDailySplashRun) _mgr.StartLevel(_mgr.CurrentLevelNumber);
+                    if (_mgr.IsDailySplashRun || _mgr.IsEndlessRun) _mgr.StartLevel(_mgr.CurrentLevelNumber);
                     _mgr.CurrentScreen = EndlessTrackManager.JellyScreenMode.Playing;
                 });
             AddOutline(playBtn.GetComponentInChildren<Text>().gameObject, new Color(0.04f, 0.38f, 0.18f, 0.96f), 2.8f);
             _playPrimaryPulseRect = playOuter.GetComponent<RectTransform>();
 
-            // Bottom Meta Row: Jelly Kitchen (Shop), Daily Quests & Weekly League!
+            // Bottom Meta Row: BÖLÜMLER (15-Level Map), MUTFAK, GÖREVLER & LİG!
+            var mapOuter = CreateRoundedPanel(_menuGroup.transform, "MenuMapOuter",
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-336f, 144f), new Vector2(210f, 102f), outerRimCol);
+            var mapBtn = CreateRoundedButton(mapOuter.transform, "MenuMapBtn",
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(196f, 88f),
+                new Color(0.14f, 0.72f, 0.88f, 1f), "BÖLÜMLER", 22, () =>
+                {
+                    if (_mgr != null) _mgr.CurrentScreen = EndlessTrackManager.JellyScreenMode.LevelMap;
+                });
+            AddOutline(mapBtn.GetComponentInChildren<Text>().gameObject, darkOutline, 2.2f);
+
             var shopOuter = CreateRoundedPanel(_menuGroup.transform, "MenuShopOuter",
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-232f, 144f), new Vector2(224f, 102f), outerRimCol);
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-112f, 144f), new Vector2(210f, 102f), outerRimCol);
             var shopBtn = CreateRoundedButton(shopOuter.transform, "MenuShopBtn",
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(210f, 88f),
-                new Color(0.62f, 0.28f, 0.94f, 1f), "MUTFAK", 25, () =>
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(196f, 88f),
+                new Color(0.62f, 0.28f, 0.94f, 1f), "MUTFAK", 23, () =>
                 {
                     if (_mgr != null) _mgr.CurrentScreen = EndlessTrackManager.JellyScreenMode.Shop;
                 });
             AddOutline(shopBtn.GetComponentInChildren<Text>().gameObject, darkOutline, 2.2f);
 
             var questOuter = CreateRoundedPanel(_menuGroup.transform, "MenuQuestOuter",
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 144f), new Vector2(224f, 102f), outerRimCol);
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(112f, 144f), new Vector2(210f, 102f), outerRimCol);
             var questBtn = CreateRoundedButton(questOuter.transform, "MenuQuestBtn",
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(210f, 88f),
-                new Color(0.16f, 0.62f, 0.94f, 1f), "GÖREVLER", 25, () =>
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(196f, 88f),
+                new Color(0.16f, 0.62f, 0.94f, 1f), "GÖREVLER", 22, () =>
                 {
-                    if (_mgr != null) _mgr.CurrentScreen = EndlessTrackManager.JellyScreenMode.Quests;
+                    if (_mgr != null) { _mgr.MetaSystem.LoadState(); _mgr.CurrentScreen = EndlessTrackManager.JellyScreenMode.Quests; }
                 });
             AddOutline(questBtn.GetComponentInChildren<Text>().gameObject, darkOutline, 2.2f);
 
             var leagueOuter = CreateRoundedPanel(_menuGroup.transform, "MenuLeagueOuter",
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(232f, 144f), new Vector2(224f, 102f), outerRimCol);
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(336f, 144f), new Vector2(210f, 102f), outerRimCol);
             var leagueBtn = CreateRoundedButton(leagueOuter.transform, "MenuLeagueBtn",
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(210f, 88f),
-                new Color(0.96f, 0.68f, 0.14f, 1f), "LİG", 27, () =>
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(196f, 88f),
+                new Color(0.96f, 0.68f, 0.14f, 1f), "LİG", 26, () =>
                 {
-                    if (_mgr != null) _mgr.CurrentScreen = EndlessTrackManager.JellyScreenMode.League;
+                    if (_mgr != null) { _mgr.LeagueSystem.LoadState(); _mgr.CurrentScreen = EndlessTrackManager.JellyScreenMode.League; }
                 });
             AddOutline(leagueBtn.GetComponentInChildren<Text>().gameObject, darkOutline, 2.2f);
         }
@@ -717,6 +783,132 @@ namespace Jelly
             AddOutline(closeBtn.GetComponentInChildren<Text>().gameObject, darkOutline, 2.4f);
         }
 
+
+        private void BuildParkOverlay()
+        {
+            _parkGroup = CreateContainer(_safeRoot, "ParkGroup");
+            _parkGroup.AddComponent<Image>().color = new Color(0.04f, 0.12f, 0.22f, 0.88f);
+            var card = CreateRoundedPanel(_parkGroup.transform, "ParkCard", Vector2.one * 0.5f, Vector2.one * 0.5f,
+                Vector2.zero, new Vector2(900f, 1250f), new Color(0.12f, 0.24f, 0.37f, 1f));
+            CreateText(card.transform, "Title", "JELLY PARK", 52, FontStyle.Bold, Color.white,
+                Vector2.one * 0.5f, Vector2.one * 0.5f, new Vector2(0f, 535f), new Vector2(800f, 76f));
+            _parkBalance = CreateText(card.transform, "Balance", "", 27, FontStyle.Bold, new Color(1f, 0.87f, 0.42f),
+                Vector2.one * 0.5f, Vector2.one * 0.5f, new Vector2(0f, 455f), new Vector2(800f, 76f));
+            Color[] colors = { new Color(0.15f, 0.64f, 0.73f), new Color(0.78f, 0.34f, 0.56f), new Color(0.31f, 0.51f, 0.85f), new Color(0.83f, 0.40f, 0.19f), new Color(0.48f, 0.32f, 0.75f) };
+            for (int i = 0; i < JellyParkSystem.AttractionNames.Length; i++)
+            {
+                int index = i;
+                var btn = CreateRoundedButton(card.transform, $"Attraction_{i}", Vector2.one * 0.5f, Vector2.one * 0.5f,
+                    new Vector2(0f, 330f - i * 150f), new Vector2(780f, 126f), colors[i], "", 29,
+                    () => { if (_mgr != null && _mgr.ParkSystem.TryUpgrade(index, _mgr.HighestUnlockedLevel, _mgr.MetaSystem)) RefreshParkOverlay(); });
+                _parkButtons[i] = btn;
+                _parkLabels[i] = btn.GetComponentInChildren<Text>();
+            }
+            CreateText(card.transform, "Note", "Kalıcı koleksiyon • Oyun gücünü değiştirmez", 25, FontStyle.Normal, Color.white,
+                Vector2.one * 0.5f, Vector2.one * 0.5f, new Vector2(0f, -395f), new Vector2(800f, 76f));
+            CreateRoundedButton(card.transform, "Close", Vector2.one * 0.5f, Vector2.one * 0.5f,
+                new Vector2(0f, -520f), new Vector2(380f, 90f), new Color(0.16f, 0.66f, 0.49f), "GERİ DÖN", 32,
+                () => { if (_mgr != null) _mgr.CurrentScreen = EndlessTrackManager.JellyScreenMode.MainMenu; });
+        }
+
+        private void RefreshParkOverlay()
+        {
+            int total = 0;
+            for (int i = 0; i < JellyParkSystem.AttractionNames.Length; i++)
+            {
+                int tier = JellyParkSystem.GetTier(i);
+                total += tier;
+                int cost = JellyParkSystem.GetCost(i, tier);
+                int required = JellyParkSystem.RequiredLevel(i);
+                bool unlocked = _mgr.HighestUnlockedLevel >= required;
+                string detail = !unlocked ? $"Bölüm {required} ile açılır" : tier >= JellyParkSystem.MaxTier ? "TAMAMLANDI" : $"Geliştir • {cost} damla";
+                _parkLabels[i].text = $"{JellyParkSystem.AttractionNames[i]}  {new string('★', tier)}{new string('☆', JellyParkSystem.MaxTier-tier)}\n{detail}";
+                _parkButtons[i].interactable = unlocked && tier < JellyParkSystem.MaxTier && _mgr.MetaSystem.Droplets >= cost;
+            }
+            _parkBalance.text = $"{_mgr.MetaSystem.Droplets:N0} DAMLA  •  {total}/15 GELİŞİM";
+        }
+
+        private void BuildLevelMapOverlay()
+        {
+            _levelMapGroup = CreateContainer(_safeRoot, "LevelMapGroup");
+            _levelMapGroup.AddComponent<Image>().color = new Color(0.05f, 0.12f, 0.26f, 0.82f);
+
+            Color outerRimCol = new Color(0.98f, 0.99f, 1.00f, 0.98f);
+            Color cardBg = new Color(0.10f, 0.18f, 0.34f, 0.98f);
+            Color darkOutline = new Color(0.05f, 0.10f, 0.22f, 0.98f);
+
+            var cardOuter = CreateRoundedPanel(_levelMapGroup.transform, "MapCardOuter",
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(960f, 1480f), outerRimCol);
+            var card = CreateRoundedPanel(cardOuter.transform, "MapCard",
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(940f, 1460f), cardBg);
+
+            var title = CreateText(card.transform, "MapTitle", "5 DÜNYA • 15 BÖLÜM HARİTASI", 38, FontStyle.Bold, new Color(0.45f, 0.95f, 1.00f),
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -64f), new Vector2(860f, 56f));
+            AddOutline(title.gameObject, darkOutline, 2.6f);
+            _levelMapTitle = title;
+
+            Color[] worldCols =
+            {
+                new Color(0.12f, 0.66f, 0.78f, 1f), // Dünya 1: Su Parkı
+                new Color(0.86f, 0.36f, 0.64f, 1f), // Dünya 2: Şeker Ülkesi
+                new Color(0.22f, 0.54f, 0.88f, 1f), // Dünya 3: Buz Kristal
+                new Color(0.84f, 0.34f, 0.16f, 1f), // Dünya 4: Volkanik Jel
+                new Color(0.42f, 0.24f, 0.78f, 1f)  // Dünya 5: Uzay Jel
+            };
+
+            _levelMapBtns.Clear();
+            _levelMapBtnTexts.Clear();
+
+            for (int w = 0; w < 5; w++)
+            {
+                float rowY = 500f - w * 224f;
+                var planFirst = JellyProgressiveMapGenerator.CampaignPlan[w * 3];
+                var worldLbl = CreateText(card.transform, $"WorldLbl_{w}", planFirst.WorldName, 24, FontStyle.Bold, Color.white,
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, rowY + 68f), new Vector2(880f, 34f));
+                AddOutline(worldLbl.gameObject, darkOutline, 1.8f);
+
+                for (int c = 0; c < 3; c++)
+                {
+                    int lvlNum = w * 3 + c + 1;
+                    var entry = JellyProgressiveMapGenerator.CampaignPlan[lvlNum - 1];
+                    float xPos = (c - 1) * 292f;
+                    int capturedSlot = lvlNum;
+
+                    var btn = CreateRoundedButton(card.transform, $"LvlBtn_{lvlNum}",
+                        new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(xPos, rowY - 12f), new Vector2(276f, 122f),
+                        worldCols[w], $"LVL {lvlNum}\n{entry.UnlockTag}", 19, () =>
+                        {
+                            if (_mgr == null) return;
+                            int capturedLvl = _levelMapPage * JellyProgressiveMapGenerator.TotalShowcaseLevels + capturedSlot;
+                            if (capturedLvl <= _mgr.HighestUnlockedLevel)
+                            {
+                                _mgr.StartLevel(capturedLvl);
+                                _mgr.CurrentScreen = EndlessTrackManager.JellyScreenMode.Playing;
+                            }
+                        });
+                    var txt = btn.GetComponentInChildren<Text>();
+                    txt.lineSpacing = 1.15f;
+                    AddOutline(txt.gameObject, darkOutline, 1.8f);
+                    _levelMapBtns.Add(btn);
+                    _levelMapBtnTexts.Add(txt);
+                }
+            }
+
+            _levelMapPrev = CreateRoundedButton(card.transform, "MapPrevious",
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-300f, 74f), new Vector2(150f, 84f),
+                new Color(0.22f, 0.52f, 0.78f), "‹", 38, () => { _levelMapPage = Mathf.Max(0, _levelMapPage - 1); });
+            _levelMapNext = CreateRoundedButton(card.transform, "MapNext",
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(300f, 74f), new Vector2(150f, 84f),
+                new Color(0.22f, 0.52f, 0.78f), "›", 38, () => { if (_mgr != null) _levelMapPage = Mathf.Min(_levelMapPage + 1, (_mgr.HighestUnlockedLevel - 1) / JellyProgressiveMapGenerator.TotalShowcaseLevels); });
+            var closeBtn = CreateRoundedButton(card.transform, "MapCloseBtn",
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 74f), new Vector2(360f, 84f),
+                new Color(0.18f, 0.78f, 0.46f, 1f), "GERİ DÖN", 28, () =>
+                {
+                    if (_mgr != null) _mgr.CurrentScreen = EndlessTrackManager.JellyScreenMode.MainMenu;
+                });
+            AddOutline(closeBtn.GetComponentInChildren<Text>().gameObject, darkOutline, 2.2f);
+        }
+
         private void BuildEndOverlay()
         {
             _endGroup = CreateContainer(_safeRoot, "EndOverlayGroup");
@@ -756,9 +948,9 @@ namespace Jelly
                 new Color(0.14f, 0.84f, 0.46f, 1f), "HEMEN DEVAM ET", 38, () =>
                 {
                     if (_mgr == null) return;
-                    if (_mgr.IsDailySplashRun)
+                    if (_mgr.IsDailySplashRun || _mgr.IsEndlessRun)
                     {
-                        _mgr.StartDailySplashRun();
+                        _mgr.RestartCurrentRun();
                     }
                     else if (_mgr.IsLevelCompleted)
                     {
@@ -774,14 +966,18 @@ namespace Jelly
             _endNextBtnText = nextBtn.GetComponentInChildren<Text>();
             AddOutline(_endNextBtnText.gameObject, new Color(0.04f, 0.38f, 0.18f, 0.96f), 2.6f);
 
+            var retryBtn = CreateRoundedButton(card.transform, "EndRetryBtn",
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-190f, 58f), new Vector2(340f, 68f),
+                new Color(0.45f, 0.36f, 0.73f), "TEKRAR", 26, () => { if (_mgr != null) _mgr.RestartCurrentRun(); });
+            AddOutline(retryBtn.GetComponentInChildren<Text>().gameObject, darkOutline, 2f);
             var menuBtn = CreateRoundedButton(card.transform, "EndMenuBtn",
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 58f), new Vector2(360f, 68f),
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(190f, 58f), new Vector2(340f, 68f),
                 new Color(0.32f, 0.48f, 0.72f, 1f), "ANA MENÜ", 26, () =>
                 {
                     if (_mgr == null) return;
                     _mgr.IsGameOver = false;
                     _mgr.IsLevelCompleted = false;
-                    _mgr.StartLevel(_mgr.CurrentLevelNumber);
+                    _mgr.StartLevel(_mgr.HighestUnlockedLevel);
                     _mgr.CurrentScreen = EndlessTrackManager.JellyScreenMode.MainMenu;
                 });
             AddOutline(menuBtn.GetComponentInChildren<Text>().gameObject, darkOutline, 2f);
@@ -839,9 +1035,8 @@ namespace Jelly
                 if (_mgr == null) return;
                 _mgr.ColorblindMode = !_mgr.ColorblindMode;
                 _mgr.SaveUserPreferences();
-                if (_mgr.IsDailySplashRun) _mgr.StartDailySplashRun();
-                else _mgr.StartLevel(_mgr.CurrentLevelNumber);
-                _mgr.CurrentScreen = EndlessTrackManager.JellyScreenMode.Settings;
+                // Apply on the next run instead of silently discarding an active run.
+                if (_mgr.CurrentDistance <= 0.01f) { _mgr.RestartCurrentRun(); _mgr.CurrentScreen = EndlessTrackManager.JellyScreenMode.Settings; }
             });
 
             _qualityStateText = CreateSettingsRow(card.transform, "QualityRow", -240f, new Color(0.94f, 0.58f, 0.16f, 1f), darkOutline, () =>
@@ -900,6 +1095,9 @@ namespace Jelly
             _popupPool[idx] = slot;
         }
 
+        private float _nextHudTextRefresh;
+        private static readonly Unity.Profiling.ProfilerMarker HudMarker = new Unity.Profiling.ProfilerMarker("Jelly.UI.Refresh");
+
         private void Update()
         {
             if (_mgr == null) _mgr = GetComponent<EndlessTrackManager>();
@@ -907,7 +1105,15 @@ namespace Jelly
             {
                 BuildUI();
             }
-            RefreshUIState();
+            if (_mgr == null) return;
+            bool ended = _mgr.IsGameOver || _mgr.IsLevelCompleted;
+            bool needsFrame = _mgr.CurrentScreen == EndlessTrackManager.JellyScreenMode.Playing && !ended;
+            if (!needsFrame && _lastRefreshScreen == _mgr.CurrentScreen && _lastRefreshEnd == ended && Time.unscaledTime < _nextStaticRefresh) return;
+            if (_lastRefreshScreen != _mgr.CurrentScreen || _lastRefreshEnd != ended) _nextHudTextRefresh = 0f;
+            _lastRefreshScreen = _mgr.CurrentScreen;
+            _lastRefreshEnd = ended;
+            _nextStaticRefresh = Time.unscaledTime + 0.10f;
+            using (HudMarker.Auto()) RefreshUIState();
         }
 
         public void RefreshUIState()
@@ -920,21 +1126,57 @@ namespace Jelly
             bool isShop = !isEnd && sc == EndlessTrackManager.JellyScreenMode.Shop;
             bool isQuests = !isEnd && sc == EndlessTrackManager.JellyScreenMode.Quests;
             bool isLeague = !isEnd && sc == EndlessTrackManager.JellyScreenMode.League;
+            bool isPark = !isEnd && sc == EndlessTrackManager.JellyScreenMode.Park;
+            bool isLevelMap = !isEnd && sc == EndlessTrackManager.JellyScreenMode.LevelMap;
             bool isSettings = !isEnd && (sc == EndlessTrackManager.JellyScreenMode.Settings || sc == EndlessTrackManager.JellyScreenMode.Paused);
-            bool isPlaying = !isEnd && !isMenu && !isShop && !isQuests && !isLeague && !isSettings;
+            bool isPlaying = !isEnd && sc == EndlessTrackManager.JellyScreenMode.Playing;
 
             if (_hudGroup.activeSelf != isPlaying) _hudGroup.SetActive(isPlaying);
             if (_menuGroup.activeSelf != isMenu) _menuGroup.SetActive(isMenu);
             if (_shopGroup.activeSelf != isShop) _shopGroup.SetActive(isShop);
             if (_questsGroup.activeSelf != isQuests) _questsGroup.SetActive(isQuests);
             if (_leagueGroup != null && _leagueGroup.activeSelf != isLeague) _leagueGroup.SetActive(isLeague);
+            if (_parkGroup != null && _parkGroup.activeSelf != isPark) _parkGroup.SetActive(isPark);
+            if (_levelMapGroup != null && _levelMapGroup.activeSelf != isLevelMap) _levelMapGroup.SetActive(isLevelMap);
+            if (isLevelMap)
+            {
+                int pageSize = JellyProgressiveMapGenerator.TotalShowcaseLevels;
+                int maxPage = (_mgr.HighestUnlockedLevel - 1) / pageSize;
+                if (!_mapWasOpen) _levelMapPage = maxPage;
+                _levelMapPage = Mathf.Clamp(_levelMapPage, 0, maxPage);
+                if (!_mapWasOpen || _lastMapPage != _levelMapPage || _lastMapUnlocked != _mgr.HighestUnlockedLevel)
+                {
+                    int first = _levelMapPage * pageSize + 1;
+                    _levelMapTitle.text = $"BÖLÜMLER {first}–{first + pageSize - 1}";
+                    _levelMapPrev.interactable = _levelMapPage > 0;
+                    _levelMapNext.interactable = _levelMapPage < maxPage;
+                    for (int i = 0; i < _levelMapBtns.Count; i++)
+                    {
+                        int lvl = first + i;
+                        bool unlocked = lvl <= _mgr.HighestUnlockedLevel;
+                        bool completed = lvl < _mgr.HighestUnlockedLevel;
+                        var entry = JellyProgressiveMapGenerator.GetPlanEntry(lvl);
+                        _levelMapBtns[i].interactable = unlocked;
+                        int stars = EndlessTrackManager.GetLevelStars(lvl);
+                        string prefix = stars > 0 ? new string('★', stars) + " " : (completed ? "✓ " : (unlocked ? "▶ " : "🔒 "));
+                        _levelMapBtnTexts[i].text = $"{prefix}LVL {lvl}\n{entry.UnlockTag}";
+                        _levelMapBtnTexts[i].color = unlocked ? Color.white : new Color(0.68f, 0.72f, 0.80f, 0.75f);
+                    }
+                    _lastMapPage = _levelMapPage;
+                    _lastMapUnlocked = _mgr.HighestUnlockedLevel;
+                }
+            }
+            _mapWasOpen = isLevelMap;
             if (_endGroup.activeSelf != isEnd) _endGroup.SetActive(isEnd);
             if (_settingsGroup.activeSelf != isSettings) _settingsGroup.SetActive(isSettings);
 
             if (isPlaying)
             {
+                bool refreshText = Time.unscaledTime >= _nextHudTextRefresh;
+                if (refreshText) _nextHudTextRefresh = Time.unscaledTime + 0.05f;
                 float totalLen = _mgr.CurrentLevelTotalLength;
-                _progressSlider.value = totalLen > 1f ? Mathf.Clamp01(_mgr.CurrentDistance / totalLen) : 0f;
+                _progressSlider.value = _mgr.IsEndlessRun ? Mathf.Repeat(_mgr.CurrentDistance, 100f) / 100f
+                    : (totalLen > 1f ? Mathf.Clamp01(_mgr.CurrentDistance / totalLen) : 0f);
 
                 if (_speedLinesAlpha != null)
                 {
@@ -946,24 +1188,47 @@ namespace Jelly
                 {
                     _feverSlider.value = Mathf.Clamp01(_mgr.FeverTimer / 6.0f);
                     _feverFillImg.color = Color.HSVToRGB(Mathf.Repeat(Time.unscaledTime * 1.8f, 1f), 0.78f, 1f);
-                    _feverLabelText.text = $"FEVER MODU! {_mgr.FeverTimer:F1}s";
+                    if (refreshText) _feverLabelText.text = $"FEVER MODU! {_mgr.FeverTimer:F1}s";
                 }
                 else
                 {
                     int towardsFever = _mgr.ComboCount % 5;
                     _feverSlider.value = towardsFever / 5f;
                     _feverFillImg.color = new Color(1.00f, 0.78f, 0.18f, 1f);
-                    _feverLabelText.text = $"FEVER SERİSİ {towardsFever}/5";
+                    if (refreshText) _feverLabelText.text = $"FEVER SERİSİ {towardsFever}/5";
                 }
 
                 float effective = _mgr.IsSplit ? _mgr.CurrentMass * 0.5f : _mgr.CurrentMass;
-                _massValueText.text = _mgr.IsSplit ? $"{effective:F0}x2" : $"{_mgr.CurrentMass:F0}";
-                _scoreValueText.text = $"{_mgr.Score:N0}";
+                if (refreshText) _massValueText.text = _mgr.IsSplit ? $"{effective:F0}x2" : $"{_mgr.CurrentMass:F0}";
+                if (_heartsHudText != null)
+                {
+                    int h = Mathf.Clamp(_mgr.CurrentHearts, 0, EndlessTrackManager.MaxHearts);
+                    if (refreshText) _heartsHudText.text = (h >= 1 ? "♥" : "♡") + " " + (h >= 2 ? "♥" : "♡") + " " + (h >= 3 ? "♥" : "♡");
+                    _heartsHudText.color = _mgr.HeartDamageFlashTimer > 0f
+                        ? Color.Lerp(Color.white, new Color(1f, 0.14f, 0.24f), Mathf.PingPong(Time.unscaledTime * 14f, 1f))
+                        : (h <= 1 ? new Color(1f, 0.18f, 0.22f) : new Color(1f, 0.34f, 0.48f));
+                }
+                if (_levelIntroToastGroup != null)
+                {
+                    bool showIntro = _mgr.LevelIntroToastTimer > 0f && !string.IsNullOrEmpty(_mgr.LevelIntroUnlockTitle);
+                    if (_levelIntroToastGroup.activeSelf != showIntro) _levelIntroToastGroup.SetActive(showIntro);
+                    if (showIntro)
+                    {
+                        _levelIntroWorldText.text = _mgr.LevelIntroWorldTitle;
+                        if (refreshText) _levelIntroUnlockText.text = $"YENİ: {_mgr.LevelIntroUnlockTitle}";
+                    }
+                }
+                if (refreshText) _scoreValueText.text = $"{_mgr.Score:N0}";
 
-                if (_mgr.MetaSystem.HasActiveGhost)
+                if (_mgr.IsEndlessRun)
+                {
+                    if (refreshText) _ghostStatusText.text = $"MESAFE: {_mgr.CurrentDistance:F0} m • REKOR: {_mgr.EndlessBestDistance:F0} m";
+                    _ghostStatusText.color = Color.white;
+                }
+                else if (_mgr.IsDailySplashRun && _mgr.MetaSystem.HasActiveGhost)
                 {
                     float d = _mgr.GhostDeltaMeters;
-                    _ghostStatusText.text = d >= 0f ? $"HAYALET: +{d:F1}m ÖNDESİN" : $"HAYALET: {d:F1}m GERİDESİN";
+                    if (refreshText) _ghostStatusText.text = d >= 0f ? $"HAYALET: +{d:F1}m ÖNDESİN" : $"HAYALET: {d:F1}m GERİDESİN";
                     _ghostStatusText.color = d >= 0f ? new Color(0.45f, 1f, 0.72f) : new Color(1f, 0.72f, 0.45f);
                 }
                 else
@@ -971,7 +1236,7 @@ namespace Jelly
                     _ghostStatusText.text = "";
                 }
 
-                _bannerHudText.text = _mgr.StatusBannerTimer > 0f ? _mgr.StatusBanner : "";
+                _bannerHudText.text = (_mgr.StatusBannerTimer > 0f && _mgr.LevelIntroToastTimer <= 0f) ? _mgr.StatusBanner : "";
 
                 // Hide manual Split button in pure 1-thumb Squish & Snap mode so screen stays 100% clean!
                 bool showManualSplitBtn = !_mgr.SquishAndSnapMode;
@@ -988,7 +1253,7 @@ namespace Jelly
 
                 if (_onboardingCoachGroup != null)
                 {
-                    bool showCoach = !_mgr.IsDailySplashRun && _mgr.CurrentLevelNumber == 1 && _mgr.CurrentDistance < 68f;
+                    bool showCoach = !_mgr.IsDailySplashRun && !_mgr.IsEndlessRun && _mgr.CurrentLevelNumber == 1 && _mgr.CurrentDistance < 68f;
                     if (_onboardingCoachGroup.activeSelf != showCoach)
                         _onboardingCoachGroup.SetActive(showCoach);
                     if (showCoach && _onboardingThumbDot != null)
@@ -1036,7 +1301,7 @@ namespace Jelly
             else if (isMenu)
             {
                 _menuDropletsText.text = $"{_mgr.MetaSystem.Droplets:N0}";
-                _menuLevelText.text = $"BÖLÜM {_mgr.CurrentLevelNumber} — SQUISH & SNAP";
+                _menuLevelText.text = $"BÖLÜM {_mgr.CurrentLevelNumber} • {JellyProgressiveMapGenerator.GetPlanEntry(_mgr.CurrentLevelNumber).ShortTitle}";
                 _menuHighScoreText.text = $"EN İYİ REKOR: {_mgr.HighScore:N0}";
                 _dailySplashBtnText.text = _mgr.MetaSystem.CompletedDailyToday
                     ? "GÜNLÜK PARKUR (TAMAMLANDI — REKOR KIR!)"
@@ -1061,18 +1326,24 @@ namespace Jelly
             {
                 RefreshLeagueOverlay();
             }
+            else if (isPark)
+            {
+                RefreshParkOverlay();
+            }
             else if (isEnd)
             {
-                _endTitleText.text = _mgr.IsLevelCompleted
+                _endTitleText.text = _mgr.IsEndlessRun ? $"PARKUR: {_mgr.CurrentDistance:F0} m" : _mgr.IsLevelCompleted
                     ? (_mgr.IsDailySplashRun ? "GÜNLÜK PARKUR TAMAM!" : $"BÖLÜM {_mgr.CurrentLevelNumber} TAMAM!")
                     : "JÖLE TÜKENDİ!";
                 _endTitleText.color = _mgr.IsLevelCompleted ? new Color(0.40f, 1f, 0.68f) : new Color(1f, 0.45f, 0.56f);
-                _endScoreText.text = $"PUAN: {_mgr.Score:N0} (x{_mgr.LastMultiplierReached})";
-                _endBestText.text = _mgr.LastRunBeatGhost
-                    ? $"YENİ HAYALET REKORU! ({_mgr.HighScore:N0})"
+                _endScoreText.text = _mgr.IsLevelCompleted && !_mgr.IsDailySplashRun
+                    ? $"{new string('★', _mgr.LastRunStars)}{new string('☆', 3 - _mgr.LastRunStars)}  •  PUAN: {_mgr.Score:N0}"
+                    : $"PUAN: {_mgr.Score:N0} (x{_mgr.LastMultiplierReached})";
+                _endBestText.text = _mgr.IsEndlessRun ? $"REKOR: {_mgr.EndlessBestDistance:F0} m • {_mgr.EndlessHighScore:N0} P" : _mgr.LastRunBeatGhost
+                    ? $"YENİ HAYALET REKORU! ({_mgr.MetaSystem.ActiveGhostBestScore:N0})"
                     : $"EN İYİ REKOR: {_mgr.HighScore:N0}";
                 _endDropletsEarnedText.text = $"+{_mgr.LastRunDropletsEarned} JÖLE DAMLASI (TOPLAM: {_mgr.MetaSystem.Droplets:N0})";
-                _endNextBtnText.text = _mgr.IsDailySplashRun
+                _endNextBtnText.text = _mgr.IsEndlessRun ? "YENİ SONSUZ PARKUR" : _mgr.IsDailySplashRun
                     ? "HAYALETİ YEN (TEKRAR)"
                     : (_mgr.IsLevelCompleted ? $"SONRAKİ BÖLÜM ({_mgr.CurrentLevelNumber + 1})" : "ANINDA TEKRAR DENE");
             }
@@ -1082,7 +1353,7 @@ namespace Jelly
                 _musicStateText.text = $"ARKA PLAN MÜZİĞİ: {(_mgr.MusicEnabled ? "AÇIK" : "KAPALI")}";
                 _hapticStateText.text = $"TİTREŞİM (HAPTIC): {(_mgr.VibrationEnabled ? "AÇIK" : "KAPALI")}";
                 _controlModeStateText.text = $"KONTROL: {(_mgr.SquishAndSnapMode ? "TEK PARMAK SQUISH" : "KLASIK + x2 BUTON")}";
-                _colorblindStateText.text = $"RENK KÖRLÜĞÜ MODU: {(_mgr.ColorblindMode ? "AÇIK" : "KAPALI")}";
+                _colorblindStateText.text = $"RENK MODU: {(_mgr.ColorblindMode ? "AÇIK" : "KAPALI")} (YENİ PARKUR)";
                 string[] qNames = { "DÜŞÜK (PİL DOSTU)", "ORTA", "YÜKSEK (KIRILMALI JÖLE)" };
                 _qualityStateText.text = $"GRAFİK KALİTESİ: {qNames[Mathf.Clamp(_mgr.QualityLevelIndex, 0, 2)]}";
             }
@@ -1091,8 +1362,10 @@ namespace Jelly
         private void RefreshLeagueOverlay()
         {
             var standings = _mgr.LeagueSystem.BuildSortedStandings(out int rank);
-            _leagueTierTitleText.text = $"{_mgr.LeagueSystem.CurrentTierName}  (#{rank})";
+            _leagueTierTitleText.text = $"ANTRENMAN LİGİ • #{rank}";
             var sb = new System.Text.StringBuilder();
+            sb.AppendLine(_mgr.LeagueSystem.CurrentTierName);
+            sb.AppendLine("Çevrimdışı bot rakipler");
             for (int i = 0; i < standings.Count; i++)
             {
                 var e = standings[i];
@@ -1240,6 +1513,7 @@ namespace Jelly
             rt.sizeDelta = size;
             var t = go.AddComponent<Text>();
             t.font = _uiFont;
+            t.raycastTarget = false;
             t.text = content;
             t.fontSize = fontSize;
             t.fontStyle = style;

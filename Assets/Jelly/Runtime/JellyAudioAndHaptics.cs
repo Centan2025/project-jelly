@@ -19,6 +19,7 @@ namespace Jelly
 
         private AudioSource _sfxSource;
         private AudioSource _musicSource;
+        private bool _musicPaused;
         private readonly Dictionary<string, AudioClip> _clips = new Dictionary<string, AudioClip>();
 
         // Pentatonic scale ratios (C5, D5, E5, G5, A5, C6, D6, E6) for addictive ascending Perfect Fit chimes
@@ -40,6 +41,14 @@ namespace Jelly
             _musicSource.volume = 0.26f;
 
             BuildProceduralClips();
+        }
+
+        private void OnDestroy()
+        {
+            if (_sfxSource != null) _sfxSource.Stop();
+            if (_musicSource != null) _musicSource.Stop();
+            foreach (var clip in _clips.Values) if (clip != null) Destroy(clip);
+            _clips.Clear();
         }
 
         private void BuildProceduralClips()
@@ -65,11 +74,15 @@ namespace Jelly
             if (_musicSource == null || _musicSource.clip == null) return;
             if (!musicEnabled || !isPlaying)
             {
-                if (_musicSource.isPlaying) _musicSource.Pause();
+                if (_musicSource.isPlaying) { _musicSource.Pause(); _musicPaused = true; }
                 return;
             }
 
-            if (!_musicSource.isPlaying) _musicSource.Play();
+            if (!_musicSource.isPlaying)
+            {
+                if (_musicPaused) { _musicSource.UnPause(); _musicPaused = false; }
+                else _musicSource.Play();
+            }
             float targetPitch = isFever ? 1.12f : 1.00f;
             float targetVol = isFever ? 0.32f : 0.24f;
             _musicSource.pitch = Mathf.Lerp(_musicSource.pitch, targetPitch, Time.unscaledDeltaTime * 5f);

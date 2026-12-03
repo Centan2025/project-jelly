@@ -39,6 +39,7 @@ namespace Jelly
 
         // Jump Ramp & Overpass parameters
         public float rampTriggerZ;
+        public bool rampTriggered;
         public float launchUpVelocity = 11.5f;
         public float upperDeckHeight = 2.5f;
         public float glassFloorZStart;

@@ -8,6 +8,67 @@ namespace Jelly.Tests.EditMode
     public class JellyEditModeTests
     {
         [Test]
+        public void RampProfile_ContinuousAtTakeoffAndLanding()
+        {
+            Assert.AreEqual(0f, EndlessTrackManager.RampSurfaceHeight(0f));
+            Assert.AreEqual(EndlessTrackManager.RampSurfaceHeight(3.8f), EndlessTrackManager.RampFlightHeight(3.8f), 0.001f);
+            Assert.AreEqual(0f, EndlessTrackManager.RampFlightHeight(7.6f), 0.001f);
+            Assert.Greater(EndlessTrackManager.RampFlightHeight(6f), 0.65f);
+            Assert.AreEqual(1f, EndlessTrackManager.ImpactSpeedFactor(0f));
+            Assert.That(EndlessTrackManager.ImpactSpeedFactor(0.34f), Is.InRange(0.69f, 0.71f));
+        }
+
+        [Test]
+        public void RunnerMassUpdate_DoesNotMoveTransformOrEnableInterpolation()
+        {
+            var go = new GameObject("RunnerMassTest");
+            try
+            {
+                var controller = go.AddComponent<JellyMassController>();
+                controller.EnsureInitialized();
+                var body = go.GetComponent<Rigidbody>();
+                body.isKinematic = true;
+                controller.SetExternalRunnerDrive(true);
+                Vector3 position = new Vector3(2f, 3f, 4f);
+                go.transform.position = position;
+                body.position = position;
+                controller.SetMassImmediate(60f);
+                controller.SetMassImmediate(120f);
+                Assert.AreEqual(position, go.transform.position);
+                Assert.AreEqual(RigidbodyInterpolation.None, body.interpolation);
+            }
+            finally { Object.DestroyImmediate(go); }
+        }
+
+        [TestCase(0.44f)]
+        [TestCase(0.50f)]
+        [TestCase(0.62f)]
+        [TestCase(1.78f)]
+        public void StableCamera_RetreatIsBoundedAndReturnsToBase(float aspect)
+        {
+            Assert.AreEqual(0f, EndlessTrackManager.StableCameraRetreat(0f, aspect));
+            float split = EndlessTrackManager.StableCameraRetreat(1f, aspect);
+            Assert.That(split, Is.InRange(0.85f, 1.65f));
+            for (int i = 0; i < 10000; i++)
+                Assert.AreEqual(split, EndlessTrackManager.StableCameraRetreat(1f, aspect));
+            Assert.AreEqual(0f, EndlessTrackManager.StableCameraRetreat(0f, aspect));
+            Assert.That(EndlessTrackManager.StableCameraFov(aspect), Is.InRange(54f, 62f));
+            Assert.That(EndlessTrackManager.StableCameraRetreat(100f, aspect), Is.LessThanOrEqualTo(1.65f));
+        }
+
+        [Test]
+        public void V3VolcanoMesh_OuterSurfaceFacesOutward()
+        {
+            Mesh mesh = JellySculptedMeshFactory.GetVolcanoConeMesh();
+            var v = mesh.vertices;
+            var tri = mesh.triangles;
+            Vector3 normal = Vector3.Cross(v[tri[1]] - v[tri[0]], v[tri[2]] - v[tri[0]]);
+            Vector3 center = (v[tri[0]] + v[tri[1]] + v[tri[2]]) / 3f;
+            Assert.Greater(Vector3.Dot(normal, new Vector3(center.x, 0f, center.z)), 0f);
+            Assert.Greater(mesh.vertexCount, 200);
+        }
+
+        [Test]
         public void MassFormula_CubeRootRadiusScaling_IsAccurate()
         {
             float baseMass = 100f;
@@ -464,6 +525,77 @@ namespace Jelly.Tests.EditMode
             StringAssert.DoesNotContain("-18", failHole.FeedbackBanner);
             StringAssert.DoesNotContain("-22", failHole.FeedbackBanner);
         }
+        [Test]
+        public void MasteryLevels_KeepNumberAndAddDeterministicContent()
+        {
+            var first = JellyProgressiveMapGenerator.GenerateLevel(1);
+            var a = JellyProgressiveMapGenerator.GenerateLevel(16);
+            var b = JellyProgressiveMapGenerator.GenerateLevel(16);
+            Assert.AreEqual(16, JellyProgressiveMapGenerator.GetPlanEntry(16).LevelNumber);
+            Assert.Greater(a.Chunks.Count, first.Chunks.Count);
+            CollectionAssert.AreEqual(a.Chunks, b.Chunks);
+            Assert.AreEqual(TrackSegmentModuleType.LevelFinaleMultiplier, a.Chunks[a.Chunks.Count - 1].ModuleType);
+        }
+
+        [Test]
+        public void EndlessChunks_DeterministicAndNoFinale()
+        {
+            Assert.IsTrue(JellyProgressiveMapGenerator.GenerateEndlessBlueprint(42).IsEndless);
+            for (int i = 0; i < 200; i++)
+            {
+                var a = JellyProgressiveMapGenerator.GenerateEndlessChunk(42, i);
+                Assert.AreEqual(a, JellyProgressiveMapGenerator.GenerateEndlessChunk(42, i));
+                Assert.AreNotEqual(TrackSegmentModuleType.LevelFinaleMultiplier, a.ModuleType);
+                if (i % 2 == 0) Assert.IsFalse(a.HasGateObstacle);
+            }
+        }
+
+        [Test]
+        public void CampaignStars_RewardHeartsAndMasteryOrFinale()
+        {
+            Assert.AreEqual(1, EndlessTrackManager.CalculateStars(1, 0));
+            Assert.AreEqual(2, EndlessTrackManager.CalculateStars(3, 0));
+            Assert.AreEqual(3, EndlessTrackManager.CalculateStars(3, 2));
+            Assert.AreEqual(3, EndlessTrackManager.CalculateStars(3, 0, 3));
+        }
+
+        [Test]
+        public void TimedGhost_UsesRecordedTimeInsteadOfAverageSpeed()
+        {
+            const string key = "PJ2_Ghost_UNITTEST_TIMED_V4";
+            PlayerPrefs.DeleteKey(key);
+            try
+            {
+                var meta = new JellyDailyAndMetaSystem();
+                meta.BeginGhostSession("UNITTEST_TIMED_V4");
+                meta.RecordLiveStep(0f, 0f, 0f, 90f, 0f);
+                meta.RecordLiveStep(10f, 0f, 0f, 90f, 1f);
+                meta.RecordLiveStep(20f, 0f, 0f, 90f, 3f);
+                meta.RecordLiveStep(30f, 0f, 0f, 90f, 4f);
+                Assert.IsTrue(meta.CommitGhostIfNewBest(100, 35f, 0f, 90f, 5f));
+                Assert.IsTrue(meta.TryEvaluateGhostAtTime(2f, 100f, out float z, out _, out _, out _));
+                Assert.AreEqual(15f, z, 0.05f);
+            }
+            finally { PlayerPrefs.DeleteKey(key); }
+        }
+
+        [Test]
+        public void CalendarLeague_UsesMondayAcrossYearBoundary()
+        {
+            Assert.AreEqual(20251229, JellyWeeklyLeagueSystem.ComputeWeekId(new System.DateTime(2026, 1, 1)));
+            Assert.AreEqual(20260105, JellyWeeklyLeagueSystem.ComputeWeekId(new System.DateTime(2026, 1, 5)));
+        }
+
+        [Test]
+        public void ParkCostsAndUnlocks_AreBounded()
+        {
+            Assert.AreEqual(100, JellyParkSystem.GetCost(0, 0));
+            Assert.AreEqual(900, JellyParkSystem.GetCost(4, 2));
+            Assert.AreEqual(13, JellyParkSystem.RequiredLevel(4));
+            Assert.AreEqual(0, JellyParkSystem.GetCost(0, 3));
+            Assert.IsFalse(new JellyParkSystem().TryUpgrade(-1, 1, null));
+        }
+
     }
 }
 

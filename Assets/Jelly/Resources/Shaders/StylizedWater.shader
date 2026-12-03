@@ -6,9 +6,10 @@ Shader "ProjectJelly/StylizedWater"
         _DeepColor ("Deep Ocean Teal", Color) = (0.01, 0.24, 0.38, 1.0)
         _FoamColor ("Sunlit Caustic Highlight", Color) = (0.38, 0.84, 0.94, 1.0)
         _HorizonColor ("Horizon Blend Color", Color) = (0.62, 0.88, 0.98, 1.0)
+        _LavaMode ("Lava Mode", Float) = 0
         _WaveScale ("Wave Scale", Float) = 0.19
         _WaveSpeed ("Wave Speed", Float) = 0.72
-        _CausticStrength ("Caustic Strength", Range(0.0, 1.0)) = 0.52
+        _CausticStrength ("Caustic Strength", Range(0.0, 1.0)) = 0.20
     }
 
     SubShader
@@ -50,6 +51,7 @@ Shader "ProjectJelly/StylizedWater"
                 half4 _DeepColor;
                 half4 _FoamColor;
                 half4 _HorizonColor;
+                float _LavaMode;
                 float _WaveScale;
                 float _WaveSpeed;
                 half _CausticStrength;
@@ -97,15 +99,19 @@ Shader "ProjectJelly/StylizedWater"
                 // Soft organic bright ripple ridges (resembles stylized ocean/pool caustics)
                 float ridge = 1.0 - abs(waveBand * 2.0 - 1.0);
                 float caustic = pow(saturate(ridge), 4.2) * _CausticStrength;
-                float softPatch = smoothstep(0.58, 0.85, waveBand) * 0.16;
+                float softPatch = smoothstep(0.58, 0.85, waveBand) * 0.045;
 
                 float dist = length(IN.positionWS - _WorldSpaceCameraPos);
                 half3 waterBase = lerp(_DeepColor.rgb, _ShallowColor.rgb, saturate(waveBand * 0.75 + 0.15));
                 half3 col = waterBase + _FoamColor.rgb * (caustic + softPatch);
+                float crust = smoothstep(0.58, 0.72, waveBand);
+                half3 lava = lerp(half3(1.0, 0.29, 0.035), half3(0.12, 0.035, 0.09), crust);
+                lava += half3(0.36, 0.09, 0.01) * (1.0 - crust) * saturate(ridge);
+                col = lerp(col, lava, saturate(_LavaMode));
 
                 // Only blend to horizon far away (> 90m) so foreground/midground water stays rich deep turquoise!
                 float farHorizon = smoothstep(90.0, 210.0, dist);
-                col = lerp(col, _HorizonColor.rgb, farHorizon * 0.78);
+                col = lerp(col, _HorizonColor.rgb, farHorizon * 0.85);
                 col = MixFog(col, IN.fogFactor);
                 return half4(col, 1.0);
             }

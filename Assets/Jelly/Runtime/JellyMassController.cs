@@ -20,6 +20,16 @@ namespace Jelly
 
         public event Action<float, float> OnMassChanged;
 
+        private bool _externalRunnerDrive;
+
+        public void SetExternalRunnerDrive(bool active)
+        {
+            _externalRunnerDrive = active;
+            EnsureInitialized();
+            if (physicsBody != null && physicsBody.Body != null && active)
+                physicsBody.Body.interpolation = RigidbodyInterpolation.None;
+        }
+
         private void Awake() => EnsureInitialized();
 
         public void EnsureInitialized()
@@ -34,7 +44,7 @@ namespace Jelly
             if (Interpolator == null)
                 Interpolator = new JellySizeInterpolator(Model.TargetRadius);
 
-            SyncPhysicsSafe(Interpolator.CurrentRadius);
+            if (!_externalRunnerDrive) SyncPhysicsSafe(Interpolator.CurrentRadius);
         }
 
         public void SetMassImmediate(float newMass)
@@ -42,6 +52,7 @@ namespace Jelly
             EnsureInitialized();
             float prev = Model.CurrentMass;
             Model.SetMass(newMass);
+            if (_externalRunnerDrive && Mathf.Approximately(prev, Model.CurrentMass) && Mathf.Approximately(Interpolator.CurrentRadius, Model.TargetRadius)) return;
             Interpolator.SetImmediate(Model.TargetRadius);
             SyncPhysicsSafe(Interpolator.CurrentRadius);
             if (!Mathf.Approximately(prev, Model.CurrentMass))
@@ -78,7 +89,7 @@ namespace Jelly
             physicsBody.InitializeComponents();
             float oldRadius = physicsBody.Sphere != null ? physicsBody.Sphere.radius : newRadius;
             float deltaR = newRadius - oldRadius;
-            if (deltaR > 0.0001f && physicsBody.Body != null)
+            if (!_externalRunnerDrive && deltaR > 0.0001f && physicsBody.Body != null)
             {
                 Vector3 lifted = physicsBody.Body.position + Vector3.up * deltaR;
                 physicsBody.Body.position = lifted;
@@ -88,6 +99,9 @@ namespace Jelly
             physicsBody.SyncMassAndRadius(Model.CurrentMass, config.baseMass, newRadius * lateral);
         }
 
-        private void FixedUpdate() => StepMassInterpolation(Time.fixedDeltaTime);
+        private void FixedUpdate()
+        {
+            if (!_externalRunnerDrive) StepMassInterpolation(Time.fixedDeltaTime);
+        }
     }
 }

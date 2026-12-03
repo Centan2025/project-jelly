@@ -236,7 +236,7 @@ namespace Jelly
             return go;
         }
 
-        private static readonly Dictionary<Color32, Material> _colorMaterialCache = new Dictionary<Color32, Material>();
+        private static readonly Dictionary<(Color32 color, Material source), Material> _colorMaterialCache = new Dictionary<(Color32 color, Material source), Material>();
 
         public static void ApplyMaterialOrColor(GameObject go, Material sharedMat, Color c)
         {
@@ -249,7 +249,7 @@ namespace Jelly
             }
             if (r == null) return;
 
-            Color32 key = c;
+            var key = ((Color32)c, sharedMat);
             if (!_colorMaterialCache.TryGetValue(key, out Material mat) || mat == null)
             {
                 Shader sh = (sharedMat != null && sharedMat.shader != null)
